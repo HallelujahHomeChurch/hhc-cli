@@ -20,7 +20,7 @@ import (
 // A response can be lost after CMS commits. Resume must read the authoritative
 // policy before any package request, without applying a second metadata change.
 func TestPermanentUploadResume(t *testing.T) {
-	for _, scenario := range []string{"lost-reply", "old-server", "revoked", "finite-ready", "permanent-publish"} {
+	for _, scenario := range []string{"lost-reply", "old-server", "old-handler", "revoked", "finite-ready", "permanent-publish"} {
 		t.Run(scenario, func(t *testing.T) {
 			const id = "00000000-0000-4000-8000-000000000041"
 			const pkg = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -29,7 +29,7 @@ func TestPermanentUploadResume(t *testing.T) {
 			intent.Input = t.TempDir()
 			intent.Prepare = false
 			intent.PermanentRetention = true
-			intent.Publish = scenario == "permanent-publish"
+			intent.Publish = scenario == "permanent-publish" || scenario == "finite-ready"
 			inv, _ := writeTestPackage(t, intent.Input)
 			now := time.Now().UTC()
 			version := int64(1)
@@ -60,6 +60,10 @@ func TestPermanentUploadResume(t *testing.T) {
 					body, _ := io.ReadAll(r.Body)
 					if string(body) != `{"permanentRetention":true}` || r.Header.Get("If-Match") != `"1"` {
 						t.Error("invalid retention precondition or body")
+					}
+					if scenario == "old-handler" {
+						w.WriteHeader(400)
+						return
 					}
 					version++
 					permanent = scenario != "old-server"
@@ -122,7 +126,7 @@ func TestPermanentUploadResume(t *testing.T) {
 				t.Fatalf("lost journal precondition: %+v", pinned)
 			}
 			switch scenario {
-			case "old-server":
+			case "old-server", "old-handler":
 				if !errors.Is(err, api.ErrRetentionUnconfirmed) || packages != 0 || value.RequestedActionSatisfied {
 					t.Fatalf("unsupported response accepted: %v", err)
 				}

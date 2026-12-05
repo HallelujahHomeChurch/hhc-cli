@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -143,6 +144,11 @@ func (c *Client) SetPermanentRetention(ctx context.Context, id string, version i
 	var value Recording
 	headers := http.Header{"If-Match": {strconv.Quote(strconv.FormatInt(version, 10))}}
 	err := c.request(ctx, "recording_retention", http.MethodPatch, "/api/admin/recordings/"+id, "cms:recordings:write", []byte(`{"permanentRetention":true}`), headers, &value)
+	// The only input is a fixed, valid policy. Older handlers reject its field.
+	if errors.Is(err, auth.ErrInvalidAuthInput) {
+		return Recording{}, ErrRetentionUnconfirmed
+	}
+
 	if err != nil {
 		return Recording{}, err
 	}

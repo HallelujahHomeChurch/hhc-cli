@@ -13,6 +13,8 @@ administrator credential provisioning.
 1. Resolve the source path, title, explicit profile, and whether publication is
    authorized. Existing explicit upload-and-publish authorization needs no second
    confirmation. Upload-only means no `--publish`.
+   For requested permanent retention, add `--permanent` and confirm the final
+   result includes `permanentRetention=true`. Resume reuses this saved intent.
    If the user requests a cover, resolve its path and pass optional `--cover PATH`.
    JPEG/PNG must already be 16:9, at most 5 MiB/24 MP/8192 px, with normalized EXIF
    orientation. Do not crop, rotate, substitute or delete the user's image.
