@@ -103,6 +103,7 @@ func (c *Client) SignPackage(ctx context.Context, recordingID, packageID string,
 
 // Package state is authoritative only when returned by the server, never from a PUT.
 type Package struct {
+	RetentionVersion   int64                           `json:"retentionVersion,omitempty"`
 	PermanentRetention bool                            `json:"permanentRetention,omitempty"`
 	ProcessingProgress *ProcessingProgress             `json:"processingProgress,omitempty"`
 	PackageID          string                          `json:"packageId"`
@@ -225,19 +226,25 @@ func validPackage(value Package, recordingID, packageID string) bool {
 	if value.State != "ready" {
 		return true
 	}
-	if value.ReadyAt == nil || value.ReadyAt.IsZero() {
+	if value.ReadyAt == nil || value.ReadyAt.IsZero() || value.RetentionVersion < 0 {
 		return false
 	}
 	if value.PermanentRetention {
-		return value.MediaExpiresAt == nil && value.UploadedAt != nil && !value.UploadedAt.IsZero() && !value.UploadedAt.After(*value.ReadyAt) && value.RetentionRevision > 0
+		return value.RetentionVersion > 0 && value.MediaExpiresAt == nil && value.UploadedAt != nil && !value.UploadedAt.IsZero() && !value.UploadedAt.After(*value.ReadyAt) && value.RetentionRevision > 0
 	}
 	if value.MediaExpiresAt == nil {
 		return false
 	}
 	if value.UploadedAt == nil {
 		// Backward-compatible response from a server before dynamic retention.
-		return value.RetentionRevision == 0 && value.MediaExpiresAt.Equal(value.ReadyAt.Add(30*24*time.Hour))
+		return value.RetentionVersion == 0 && value.RetentionRevision == 0 && value.MediaExpiresAt.Equal(value.ReadyAt.Add(30*24*time.Hour))
 	}
-	return value.RetentionRevision > 0 && !value.UploadedAt.IsZero() && !value.UploadedAt.After(*value.ReadyAt) &&
-		!value.MediaExpiresAt.Before(value.UploadedAt.Add(24*time.Hour)) && !value.MediaExpiresAt.After(value.UploadedAt.Add(365*24*time.Hour))
+	if value.RetentionRevision < 1 || value.UploadedAt.IsZero() || value.UploadedAt.After(*value.ReadyAt) {
+		return false
+	}
+	// Removing an override starts a new finite period regardless of upload age.
+	if value.RetentionVersion > 0 {
+		return value.MediaExpiresAt.After(*value.UploadedAt) && !value.MediaExpiresAt.After(time.Now().Add(365*24*time.Hour))
+	}
+	return !value.MediaExpiresAt.Before(value.UploadedAt.Add(24*time.Hour)) && !value.MediaExpiresAt.After(value.UploadedAt.Add(365*24*time.Hour))
 }

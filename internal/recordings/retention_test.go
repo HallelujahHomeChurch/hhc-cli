@@ -82,7 +82,7 @@ func TestPermanentUploadResume(t *testing.T) {
 					w.WriteHeader(201)
 					data = api.Package{RecordingID: id, SessionID: pkg, PackageID: pkg, State: "uploading", ExpiresAt: now.Add(time.Hour), Inventory: inv}
 				case r.URL.Path == "/api/admin/recordings/"+id+"/packages/"+pkg && r.Method == "GET":
-					v := api.Package{RecordingID: id, SessionID: pkg, PackageID: pkg, State: "ready", ExpiresAt: now.Add(time.Hour), UploadedAt: &now, ReadyAt: &now, RetentionRevision: 1, PermanentRetention: permanent}
+					v := api.Package{RecordingID: id, SessionID: pkg, PackageID: pkg, State: "ready", ExpiresAt: now.Add(time.Hour), UploadedAt: &now, ReadyAt: &now, RetentionVersion: 1, RetentionRevision: 1, PermanentRetention: permanent}
 					if scenario == "finite-ready" {
 						v.PermanentRetention = false
 						expiry := now.Add(24 * time.Hour)
