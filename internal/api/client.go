@@ -34,15 +34,29 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Code }
 
+var ErrRetentionUnconfirmed = errors.New("retention_unconfirmed")
+
 type Recording struct {
-	ID        string     `json:"id"`
-	Title     string     `json:"title"`
-	Status    string     `json:"status"`
-	Version   int64      `json:"version"`
-	PackageID string     `json:"packageId,omitempty"`
-	ReadyAt   *time.Time `json:"readyAt,omitempty"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	Hidden    bool       `json:"hidden"`
+	PermanentRetention bool       `json:"permanentRetention,omitempty"`
+	ID                 string     `json:"id"`
+	Title              string     `json:"title"`
+	Status             string     `json:"status"`
+	Version            int64      `json:"version"`
+	PackageID          string     `json:"packageId,omitempty"`
+	ReadyAt            *time.Time `json:"readyAt,omitempty"`
+	ExpiresAt          *time.Time `json:"expiresAt,omitempty"`
+	Hidden             bool       `json:"hidden"`
+}
+
+// MediaAvailable requires positive policy evidence when the expiry is absent.
+func (r Recording) MediaAvailable(now time.Time) bool {
+	if r.ReadyAt == nil || r.ReadyAt.IsZero() {
+		return false
+	}
+	if r.PermanentRetention {
+		return r.ExpiresAt == nil
+	}
+	return r.ExpiresAt != nil && now.Before(*r.ExpiresAt)
 }
 
 type Client struct {

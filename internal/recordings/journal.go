@@ -30,39 +30,51 @@ var (
 // Intent is fixed before the first remote mutation. It contains no credentials,
 // signed capabilities or server-derived permission claims.
 type Intent struct {
-	CoverPath        string `json:"coverPath,omitempty"`
-	Command          string `json:"command"`
-	Profile          string `json:"profile"`
-	PrincipalType    string `json:"principalType"`
-	PrincipalID      string `json:"principalId"`
-	ClientID         string `json:"clientId"`
-	Input            string `json:"input"`
-	Output           string `json:"output"`
-	Title            string `json:"title"`
-	Prepare          bool   `json:"prepare"`
-	Publish          bool   `json:"publish"`
-	RecordingID      string `json:"recordingId"`
-	VideoBitrate720  int64  `json:"videoBitrate720"`
-	VideoBitrate1080 int64  `json:"videoBitrate1080"`
+	PermanentRetention bool   `json:"permanentRetention,omitempty"`
+	CoverPath          string `json:"coverPath,omitempty"`
+	Command            string `json:"command"`
+	Profile            string `json:"profile"`
+	PrincipalType      string `json:"principalType"`
+	PrincipalID        string `json:"principalId"`
+	ClientID           string `json:"clientId"`
+	Input              string `json:"input"`
+	Output             string `json:"output"`
+	Title              string `json:"title"`
+	Prepare            bool   `json:"prepare"`
+	Publish            bool   `json:"publish"`
+	RecordingID        string `json:"recordingId"`
+	VideoBitrate720    int64  `json:"videoBitrate720"`
+	VideoBitrate1080   int64  `json:"videoBitrate1080"`
+}
+
+func (v Intent) journalSchema() int {
+	if v.PermanentRetention {
+		return 3
+	}
+	if v.CoverPath != "" {
+		return 2
+	}
+	return 1
 }
 
 type JournalState struct {
-	Cover                  *CoverState             `json:"cover,omitempty"`
-	SchemaVersion          int                     `json:"schemaVersion"`
-	OperationID            string                  `json:"operationId"`
-	Intent                 Intent                  `json:"intent"`
-	UpdatedAt              time.Time               `json:"updatedAt"`
-	SourceFingerprint      media.SourceFingerprint `json:"sourceFingerprint"`
-	Encoding               *media.EncodingSummary  `json:"encoding,omitempty"`
-	PackageDigest          string                  `json:"packageDigest"`
-	RecordingID            string                  `json:"recordingId"`
-	PackageID              string                  `json:"packageId"`
-	SessionID              string                  `json:"sessionId"`
-	SessionExpiresAt       time.Time               `json:"sessionExpiresAt"`
-	PublishExpectedVersion int64                   `json:"publishExpectedVersion"`
-	GeneratedOwned         bool                    `json:"generatedOwned"`
-	PackageBytes           int64                   `json:"packageBytes"`
-	LastResult             *UploadResult           `json:"lastResult,omitempty"`
+	RetentionExpectedVersion int64                   `json:"retentionExpectedVersion,omitempty"`
+	Cover                    *CoverState             `json:"cover,omitempty"`
+	SchemaVersion            int                     `json:"schemaVersion"`
+	OperationID              string                  `json:"operationId"`
+	Intent                   Intent                  `json:"intent"`
+	UpdatedAt                time.Time               `json:"updatedAt"`
+	SourceFingerprint        media.SourceFingerprint `json:"sourceFingerprint"`
+	Encoding                 *media.EncodingSummary  `json:"encoding,omitempty"`
+	PackageDigest            string                  `json:"packageDigest"`
+	RecordingID              string                  `json:"recordingId"`
+	PackageID                string                  `json:"packageId"`
+	SessionID                string                  `json:"sessionId"`
+	SessionExpiresAt         time.Time               `json:"sessionExpiresAt"`
+	PublishExpectedVersion   int64                   `json:"publishExpectedVersion"`
+	GeneratedOwned           bool                    `json:"generatedOwned"`
+	PackageBytes             int64                   `json:"packageBytes"`
+	LastResult               *UploadResult           `json:"lastResult,omitempty"`
 }
 
 // Journal is held by one command. Its OS lock excludes other processes; the
@@ -115,10 +127,7 @@ func OpenJournal(base, id string, intent *Intent) (*Journal, error) {
 		if intent == nil {
 			return fail(err)
 		}
-		j.state = JournalState{SchemaVersion: 1, OperationID: id, Intent: *intent}
-		if intent.CoverPath != "" {
-			j.state.SchemaVersion = 2
-		}
+		j.state = JournalState{SchemaVersion: intent.journalSchema(), OperationID: id, Intent: *intent}
 		if err := j.Save(j.state); err != nil {
 			return fail(err)
 		}
@@ -142,7 +151,7 @@ func OpenJournal(base, id string, intent *Intent) (*Journal, error) {
 	if json.Unmarshal(data, &version) != nil {
 		return fail(ErrInvalidJournal)
 	}
-	if version.SchemaVersion != 1 && version.SchemaVersion != 2 {
+	if version.SchemaVersion < 1 || version.SchemaVersion > 3 {
 		return fail(ErrJournalSchema)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -170,6 +179,7 @@ func (j *Journal) Save(next JournalState) error {
 		j.state.RecordingID != "" && next.RecordingID != j.state.RecordingID ||
 		j.state.PackageID != "" && next.PackageID != j.state.PackageID ||
 		j.state.SessionID != "" && next.SessionID != j.state.SessionID ||
+		j.state.RetentionExpectedVersion != 0 && next.RetentionExpectedVersion != j.state.RetentionExpectedVersion ||
 		j.state.PublishExpectedVersion != 0 && next.PublishExpectedVersion != j.state.PublishExpectedVersion ||
 		j.state.SourceFingerprint.SHA256 != "" && next.SourceFingerprint != j.state.SourceFingerprint ||
 		j.state.PackageDigest != "" && next.PackageDigest != j.state.PackageDigest {
@@ -232,6 +242,9 @@ func validUUID(id string) bool {
 }
 
 func validIntent(v Intent) bool {
+	if v.PermanentRetention && v.Command != "upload" {
+		return false
+	}
 	if v.CoverPath != "" && (v.Command != "upload" || !filepath.IsAbs(v.CoverPath) || len(v.CoverPath) > 4096 || strings.ContainsRune(v.CoverPath, 0)) {
 		return false
 	}
@@ -285,7 +298,10 @@ func validState(v JournalState) bool {
 			}
 		}
 	}
-	if (v.SchemaVersion != 1 && v.SchemaVersion != 2) || (v.SchemaVersion == 1 && (v.Intent.CoverPath != "" || v.Cover != nil)) || (v.SchemaVersion == 2 && v.Intent.CoverPath == "") || !validUUID(v.OperationID) || !validIntent(v.Intent) || v.PublishExpectedVersion < 0 || v.PackageBytes < 0 || v.PackageBytes > media.RecordingPackageMaxBytes || v.GeneratedOwned && v.Intent.Command != "prepare" && (v.Intent.Command != "upload" || !v.Intent.Prepare) {
+	if v.RetentionExpectedVersion < 0 || (v.RetentionExpectedVersion > 0) != (v.Intent.PermanentRetention && v.RecordingID != "") {
+		return false
+	}
+	if v.SchemaVersion != v.Intent.journalSchema() || !validUUID(v.OperationID) || !validIntent(v.Intent) || v.PublishExpectedVersion < 0 || v.PackageBytes < 0 || v.PackageBytes > media.RecordingPackageMaxBytes || v.GeneratedOwned && v.Intent.Command != "prepare" && (v.Intent.Command != "upload" || !v.Intent.Prepare) {
 		return false
 	}
 	if v.LastResult != nil && (v.LastResult.OperationID != v.OperationID || v.LastResult.RecordingID != v.RecordingID || v.LastResult.PackageID != v.PackageID || v.LastResult.PackageDigest != v.PackageDigest) {

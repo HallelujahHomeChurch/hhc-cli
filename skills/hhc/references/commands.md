@@ -26,6 +26,12 @@ pipe; credentials do not belong in agent prompts, argv, or journal files.
 ["hhc", "recordings", "upload", "C:\\錄影\\主日 $(whoami).mp4", "--prepare", "--title", "主日聚會", "--profile", "church-uploader", "--operation-id", "11111111-1111-4111-8111-111111111111", "--publish", "--json", "--no-input"]
 ```
 
+Add `--permanent` when the user requests indefinite retention, for either a
+source file with `--prepare` or a prepared HLS directory. It requires CLI
+journal schema 3. A successful permanent upload reports
+`data.permanentRetention=true` and `data.requestedActionSatisfied=true`.
+Resume the original operation after an interrupted or unconfirmed request.
+
 Omit `--publish` for upload-only. macOS uses an absolute POSIX source path.
 Pass optional `--cover PATH` only for a user-requested custom cover, for either
 prepared HLS directories or `--prepare` source uploads:
@@ -36,7 +42,7 @@ prepared HLS directories or `--prepare` source uploads:
 
 The image must be regular JPEG/PNG, exact 16:9, at most 5 MiB/24 MP/8192 px;
 normalize EXIF orientation first. The CLI never deletes either original.
-Cover operations use journal schema 2; old schema 1 resumes remain supported.
+Cover-only operations use journal schema 2; old schema 1 resumes remain supported.
 Requested covers require `data.coverState=selected` and an optional `data.coverId`
 identifies the selection. `pending`/`processing`/`failed`/`conflict` is unconfirmed,
 even with `validationState=ready`. Use the same resume ID; never restart HLS
@@ -50,7 +56,7 @@ limit is 50 GB; total HLS limit is 10 GB. Source files remain unchanged.
 ["hhc", "recordings", "resume", "11111111-1111-4111-8111-111111111111", "--profile", "church-uploader", "--json", "--no-input"]
 ```
 
-Resume uses the saved publish intent. Do not add `--publish` or a new title.
+Resume uses the saved publish and retention intent. Do not add `--publish` or a new title.
 Keep the same Windows/macOS user and operation storage location. A timeout or
 lost response does not authorize a new upload or deletion of the original.
 

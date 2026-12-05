@@ -61,6 +61,6 @@ func runVersion(ctx context.Context, args []string, c *commandContext) int {
 		SupportedJournalSchemas []int  `json:"supportedJournalSchemas"`
 		SkillVersion            string `json:"skillVersion"`
 		BundleVersion           string `json:"bundleVersion,omitempty"`
-	}{c.version, runtime.GOOS + "/" + runtime.GOARCH, 1, []int{1, 2}, c.version, bundleVersion}
+	}{c.version, runtime.GOOS + "/" + runtime.GOARCH, 1, []int{1, 2, 3}, c.version, bundleVersion}
 	return c.finish(nil)
 }

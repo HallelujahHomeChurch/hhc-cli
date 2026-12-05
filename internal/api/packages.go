@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -51,7 +52,7 @@ func (c *Client) PublishRecording(ctx context.Context, id string, version int64,
 	if r.OperationKey != key || r.ActorType != p.Type || r.ActorID != p.ID || r.RecordingID != id || !packageIDPattern.MatchString(r.PackageID) || r.ExpectedVersion != version || r.PublishedVersion <= version || r.PublishedAt.IsZero() || value.Current.ID != id || value.Current.Version < r.PublishedVersion || !slices.Contains([]string{"published", "state_changed"}, value.Outcome) {
 		return PublishResult{}, ErrInvalidResponse
 	}
-	if value.Outcome == "published" && (value.Current.Status != "published" || value.Current.Hidden || value.Current.PackageID != r.PackageID || value.Current.Version != r.PublishedVersion || value.Current.ReadyAt == nil || value.Current.ExpiresAt == nil || !time.Now().Before(*value.Current.ExpiresAt)) {
+	if value.Outcome == "published" && (value.Current.Status != "published" || value.Current.Hidden || value.Current.PackageID != r.PackageID || value.Current.Version != r.PublishedVersion || !value.Current.MediaAvailable(time.Now())) {
 		return PublishResult{}, ErrInvalidResponse
 	}
 	return value, nil
@@ -102,6 +103,8 @@ func (c *Client) SignPackage(ctx context.Context, recordingID, packageID string,
 
 // Package state is authoritative only when returned by the server, never from a PUT.
 type Package struct {
+	RetentionVersion   int64                           `json:"retentionVersion,omitempty"`
+	PermanentRetention bool                            `json:"permanentRetention,omitempty"`
 	ProcessingProgress *ProcessingProgress             `json:"processingProgress,omitempty"`
 	PackageID          string                          `json:"packageId"`
 	SessionID          string                          `json:"sessionId"`
@@ -129,6 +132,32 @@ func (c *Client) CreateRecording(ctx context.Context, title, key string) (Record
 	}
 	if !ValidRecordingID(value.ID) || value.Version < 1 || value.Status != "draft" {
 		return Recording{}, ErrInvalidResponse
+	}
+	return value, nil
+}
+
+// SetPermanentRetention sends only the requested policy change against the
+// version pinned when the operation created its recording.
+func (c *Client) SetPermanentRetention(ctx context.Context, id string, version int64) (Recording, error) {
+	if !ValidRecordingID(id) || version < 1 {
+		return Recording{}, auth.ErrInvalidAuthInput
+	}
+	var value Recording
+	headers := http.Header{"If-Match": {strconv.Quote(strconv.FormatInt(version, 10))}}
+	err := c.request(ctx, "recording_retention", http.MethodPatch, "/api/admin/recordings/"+id, "cms:recordings:write", []byte(`{"permanentRetention":true}`), headers, &value)
+	// The only input is a fixed, valid policy. Older handlers reject its field.
+	if errors.Is(err, auth.ErrInvalidAuthInput) {
+		return Recording{}, ErrRetentionUnconfirmed
+	}
+
+	if err != nil {
+		return Recording{}, err
+	}
+	if value.ID != id || value.Version <= version || value.Status != "draft" {
+		return Recording{}, ErrInvalidResponse
+	}
+	if !value.PermanentRetention || value.ExpiresAt != nil {
+		return Recording{}, ErrRetentionUnconfirmed
 	}
 	return value, nil
 }
@@ -197,13 +226,25 @@ func validPackage(value Package, recordingID, packageID string) bool {
 	if value.State != "ready" {
 		return true
 	}
-	if value.ReadyAt == nil || value.ReadyAt.IsZero() || value.MediaExpiresAt == nil {
+	if value.ReadyAt == nil || value.ReadyAt.IsZero() || value.RetentionVersion < 0 {
+		return false
+	}
+	if value.PermanentRetention {
+		return value.RetentionVersion > 0 && value.MediaExpiresAt == nil && value.UploadedAt != nil && !value.UploadedAt.IsZero() && !value.UploadedAt.After(*value.ReadyAt) && value.RetentionRevision > 0
+	}
+	if value.MediaExpiresAt == nil {
 		return false
 	}
 	if value.UploadedAt == nil {
 		// Backward-compatible response from a server before dynamic retention.
-		return value.RetentionRevision == 0 && value.MediaExpiresAt.Equal(value.ReadyAt.Add(30*24*time.Hour))
+		return value.RetentionVersion == 0 && value.RetentionRevision == 0 && value.MediaExpiresAt.Equal(value.ReadyAt.Add(30*24*time.Hour))
 	}
-	return value.RetentionRevision > 0 && !value.UploadedAt.IsZero() && !value.UploadedAt.After(*value.ReadyAt) &&
-		!value.MediaExpiresAt.Before(value.UploadedAt.Add(24*time.Hour)) && !value.MediaExpiresAt.After(value.UploadedAt.Add(365*24*time.Hour))
+	if value.RetentionRevision < 1 || value.UploadedAt.IsZero() || value.UploadedAt.After(*value.ReadyAt) {
+		return false
+	}
+	// Removing an override starts a new finite period regardless of upload age.
+	if value.RetentionVersion > 0 {
+		return value.MediaExpiresAt.After(*value.UploadedAt) && !value.MediaExpiresAt.After(time.Now().Add(365*24*time.Hour))
+	}
+	return !value.MediaExpiresAt.Before(value.UploadedAt.Add(24*time.Hour)) && !value.MediaExpiresAt.After(value.UploadedAt.Add(365*24*time.Hour))
 }

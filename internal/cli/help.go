@@ -133,6 +133,7 @@ var commandHelp = map[string]string{
   --title TITLE        必填：錄影標題
   --cover PATH         選填：16:9 JPEG／PNG，最多 5 MiB；選用成功後才發布
   --profile NAME       登入設定名稱，預設 default
+  --permanent          永久保留錄影；省略時套用預設保留期限
   --publish            上傳驗證完成後發布（需要 publish 權限）
 
 原始影片不會修改；上傳 ready 後清除工具產生的 HLS。

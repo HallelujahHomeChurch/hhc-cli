@@ -27,7 +27,7 @@ func runRecordings(ctx context.Context, args []string, c *commandContext) int {
 	r.Command = "recordings " + args[0]
 	recordingInput, recordingID := args[1], args[1]
 	var recordingOutput, operationID, title, coverPath string
-	var publish, prepare, explicitProfile, noninteractive bool
+	var publish, permanent, prepare, explicitProfile, noninteractive bool
 	timeout := 4 * time.Hour
 	if args[0] == "get" || args[0] == "publish" {
 		if !api.ValidRecordingID(recordingID) {
@@ -48,6 +48,7 @@ func runRecordings(ctx context.Context, args []string, c *commandContext) int {
 	if r.Command == "recordings upload" {
 		fs.StringVar(&title, "title", "", "")
 		fs.StringVar(&operationID, "operation-id", "", "")
+		fs.BoolVar(&permanent, "permanent", false, "")
 		fs.BoolVar(&publish, "publish", false, "")
 		fs.BoolVar(&prepare, "prepare", false, "")
 		fs.StringVar(&coverPath, "cover", "", "")
@@ -187,7 +188,7 @@ func runRecordings(ctx context.Context, args []string, c *commandContext) int {
 			if err != nil {
 				return c.finish(auth.ErrInvalidAuthInput)
 			}
-			intent = &recordings.Intent{Command: "upload", Profile: profile, PrincipalType: principal.Type, PrincipalID: principal.ID, ClientID: principal.ClientID, Input: path, Title: strings.TrimSpace(title), Publish: publish}
+			intent = &recordings.Intent{Command: "upload", Profile: profile, PrincipalType: principal.Type, PrincipalID: principal.ID, ClientID: principal.ClientID, Input: path, Title: strings.TrimSpace(title), Publish: publish, PermanentRetention: permanent}
 			if coverPath != "" {
 				intent.CoverPath, err = filepath.Abs(coverPath)
 				if err != nil {

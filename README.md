@@ -25,8 +25,16 @@ does not crop or rotate. Preflight and an operation-owned SHA-256 snapshot happe
 before encoding or remote mutations. Original video and image files are retained.
 The cover stays outside the HLS inventory and digest.
 
-Cover operations use journal schema 2; no-cover operations retain schema 1 and
-the new CLI reads both. Older CLIs refuse schema 2. `resume` uses the same operation
+Add `--permanent` to an upload of a source file with `--prepare` or a prepared
+HLS directory to retain the recording indefinitely. Without this flag the
+server applies its configured retention period. The CLI uses the existing
+recording write permission and confirms permanent retention before creating
+the upload package. A ready package must confirm the policy again. With
+`--publish`, the CLI also checks the recording version and publication receipt.
+
+Permanent uploads use journal schema 3, including uploads with a cover.
+Other cover operations use schema 2 and ordinary uploads retain schema 1.
+Older CLIs refuse journal schemas they cannot resume. `resume` uses the same operation
 ID/profile, checks accepted remote uploads and selection receipts before local
 input, and waits up to ten minutes for a cover per invocation. Cover failure
 leaves ready HLS intact and prevents requested publication. Selection uses a
@@ -36,7 +44,7 @@ historical state. Generated HLS is cleaned when ready, even if the cover fails;
 the owned cover snapshot is cleaned after selection or the 24-hour inactivity
 sweep. A swept snapshot can be recreated only from an identical original hash.
 `version` and the signed release manifest retain `journalSchema=1` as the baseline
-protocol for existing managed updaters; `supportedJournalSchemas=[1,2]` advertises
+protocol for existing managed updaters; `supportedJournalSchemas=[1,2,3]` advertises
 the new CLI's capabilities. The release manifest shape is unchanged, so previously
 released strict updaters can verify and install the new bundle.
 
