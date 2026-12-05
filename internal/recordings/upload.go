@@ -24,6 +24,7 @@ type TransferProgress struct {
 }
 
 type UploadResult struct {
+	PermanentRetention       bool                     `json:"permanentRetention,omitempty"`
 	CoverState               string                   `json:"coverState"`
 	CoverID                  string                   `json:"coverId,omitempty"`
 	OperationID              string                   `json:"operationId"`
@@ -70,12 +71,18 @@ func UploadPrepared(ctx context.Context, c *api.Client, u *Uploader, j *Journal)
 	if err := c.RequireScopes(scopes...); err != nil {
 		return result, err
 	}
+	if state.Intent.PermanentRetention && state.RecordingID != "" {
+		result.RecordingID = state.RecordingID
+		if err := ensurePermanentRetention(ctx, c, state); err != nil {
+			return result, err
+		}
+	}
 	if err := SnapshotCover(j); err != nil {
 		result.CoverState = "failed"
 		return result, err
 	}
 	state = j.State()
-	if state.Intent.Prepare || state.Intent.CoverPath != "" {
+	if state.Intent.Prepare || state.Intent.CoverPath != "" || state.Intent.PermanentRetention {
 		if state.Intent.Prepare {
 			result.PrepareState, result.LocalCleanupState = "pending", "pending"
 		}
@@ -153,8 +160,17 @@ func UploadPrepared(ctx context.Context, c *api.Client, u *Uploader, j *Journal)
 			return result, err
 		}
 		state.RecordingID = r.ID
+		result.RecordingID = r.ID
+		if state.Intent.PermanentRetention {
+			state.RetentionExpectedVersion = r.Version
+		}
 		if err := j.Save(state); err != nil {
 			return result, err
+		}
+		if state.Intent.PermanentRetention {
+			if err := ensurePermanentRetention(ctx, c, state); err != nil {
+				return result, err
+			}
 		}
 	}
 	if state.PackageID == "" {
@@ -290,8 +306,30 @@ reconcile:
 	}
 }
 
+// Re-read before every PATCH attempt. A lost reply can be reconciled after
+// restart, while a subsequent edit cannot be overwritten using a newer version.
+func ensurePermanentRetention(ctx context.Context, c *api.Client, state JournalState) error {
+	_, err := retryControl(ctx, func() (api.Recording, error) {
+		r, err := c.GetRecording(ctx, state.RecordingID)
+		if err != nil {
+			return r, err
+		}
+		if r.PermanentRetention && r.ExpiresAt == nil {
+			return r, nil
+		}
+		if r.Version != state.RetentionExpectedVersion || r.Status != "draft" || state.PackageID != "" {
+			return r, ErrOperationConflict
+		}
+		return c.SetPermanentRetention(ctx, r.ID, state.RetentionExpectedVersion)
+	})
+	return err
+}
+
 func finishReady(ctx context.Context, c *api.Client, j *Journal, result UploadResult) (value UploadResult, err error) {
-	if result.Package.State != "ready" || result.Package.MediaExpiresAt == nil || !time.Now().Before(*result.Package.MediaExpiresAt) {
+	if j.state.Intent.PermanentRetention && !result.Package.PermanentRetention {
+		return result, api.ErrRetentionUnconfirmed
+	}
+	if result.Package.State != "ready" || (!result.Package.PermanentRetention && (result.Package.MediaExpiresAt == nil || !time.Now().Before(*result.Package.MediaExpiresAt))) {
 		return result, ErrSessionExpired
 	}
 	defer func() {
@@ -302,6 +340,7 @@ func finishReady(ctx context.Context, c *api.Client, j *Journal, result UploadRe
 			err = errors.Join(err, saveErr)
 		}
 	}()
+	result.PermanentRetention = result.Package.PermanentRetention
 	result.TransferState, result.ValidationState = "complete", "ready"
 	result.Encoding = j.state.Encoding
 	if j.state.Intent.Prepare {

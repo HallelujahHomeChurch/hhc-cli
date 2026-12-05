@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 func TestCoverFlagLiteralPaths(t *testing.T) {
 	for _, path := range []string{`C:\聚會 資料\封面.jpg`, `/tmp/聚會 封面.png`} {
 		for _, prepare := range []bool{false, true} {
-			args := []string{"recordings", "upload", path, "--title", "聚會", "--cover", path, "--operation-id", "11111111-1111-4111-8111-111111111111", "--profile", "uploader", "--json", "--no-input"}
+			args := []string{"recordings", "upload", path, "--title", "聚會", "--cover", path, "--permanent", "--operation-id", "11111111-1111-4111-8111-111111111111", "--profile", "uploader", "--json", "--no-input"}
 			if prepare {
 				args = append(args, "--prepare")
 			}
@@ -32,7 +33,7 @@ func TestCoverFlagLiteralPaths(t *testing.T) {
 
 func TestCoverHelp(t *testing.T) {
 	var out, diagnostics bytes.Buffer
-	if Run(context.Background(), []string{"recordings", "upload", "-h"}, nil, &out, &diagnostics, "test") != 0 || !strings.Contains(out.String(), "--cover") {
+	if Run(context.Background(), []string{"recordings", "upload", "-h"}, nil, &out, &diagnostics, "test") != 0 || !strings.Contains(out.String(), "--cover") || !strings.Contains(out.String(), "--permanent") {
 		t.Fatal("cover option missing from help")
 	}
 }
@@ -58,7 +59,7 @@ func TestCoverHelpTokenRemainsLiteralAndVersionCapabilities(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &value); err != nil {
 		t.Fatal(err)
 	}
-	if value.Data.JournalSchema != 1 || len(value.Data.SupportedJournalSchemas) != 2 || value.Data.SupportedJournalSchemas[1] != 2 {
+	if value.Data.JournalSchema != 1 || !slices.Equal(value.Data.SupportedJournalSchemas, []int{1, 2, 3}) {
 		t.Fatal("release baseline or capability missing")
 	}
 }

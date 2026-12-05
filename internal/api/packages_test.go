@@ -160,3 +160,26 @@ func TestPackageControlUsesDurableKeysAndDoesNotTreatAcceptedAsReady(t *testing.
 		t.Fatalf("completion: %+v %v", value, err)
 	}
 }
+
+func TestPermanentReadyRequiresExplicitConsistentAuthority(t *testing.T) {
+	now := time.Now().UTC()
+	id := "0123456789abcdef0123456789abcdef"
+	ready := Package{PackageID: id, SessionID: id, RecordingID: recordingID, State: "ready", ExpiresAt: now.Add(time.Hour), ReadyAt: &now, UploadedAt: &now, RetentionRevision: 1, PermanentRetention: true}
+	if !validPackage(ready, recordingID, id) {
+		t.Fatal("valid permanent result rejected")
+	}
+	for name, mutate := range map[string]func(*Package){
+		"missing-marker":   func(v *Package) { v.PermanentRetention = false },
+		"mixed-expiry":     func(v *Package) { v.MediaExpiresAt = &now },
+		"missing-upload":   func(v *Package) { v.UploadedAt = nil },
+		"missing-revision": func(v *Package) { v.RetentionRevision = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := ready
+			mutate(&v)
+			if validPackage(v, recordingID, id) {
+				t.Fatal("contradictory ready result accepted")
+			}
+		})
+	}
+}

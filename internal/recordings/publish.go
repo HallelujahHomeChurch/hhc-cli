@@ -26,7 +26,7 @@ func Publish(ctx context.Context, c *api.Client, j *Journal) (api.PublishResult,
 		if err != nil {
 			return api.PublishResult{}, err
 		}
-		if r.Status != "draft" || r.ReadyAt == nil || r.ExpiresAt == nil || !time.Now().Before(*r.ExpiresAt) || !packageIDPattern.MatchString(r.PackageID) || state.PackageID != "" && r.PackageID != state.PackageID {
+		if r.Status != "draft" || !r.MediaAvailable(time.Now()) || state.Intent.PermanentRetention && !r.PermanentRetention || !packageIDPattern.MatchString(r.PackageID) || state.PackageID != "" && r.PackageID != state.PackageID {
 			return api.PublishResult{}, ErrOperationConflict
 		}
 		state.PackageID = r.PackageID
@@ -56,6 +56,9 @@ func Publish(ctx context.Context, c *api.Client, j *Journal) (api.PublishResult,
 	}
 	if value.Outcome != "published" {
 		return value, &api.Error{Code: "state_changed"}
+	}
+	if state.Intent.PermanentRetention && !value.Current.PermanentRetention {
+		return value, api.ErrRetentionUnconfirmed
 	}
 	return value, nil
 }

@@ -128,6 +128,8 @@ func classifyCause(err error) (string, string, int, bool) {
 		return "unsupported_source", "來源格式、影音軌或畫面規格不支援。", 2, false
 	case errors.Is(err, operation.ErrSourceChanged):
 		return "source_changed", "來源檔案已變動，未繼續轉檔或上傳。", 5, false
+	case errors.Is(err, api.ErrRetentionUnconfirmed):
+		return "retention_unconfirmed", "平台未確認永久保留，請確認服務版本及錄影設定，並使用原操作 ID 續傳。", 5, false
 	case errors.Is(err, api.ErrInvalidResponse):
 		return "invalid_api_response", "錄影回應不符合可信契約。", 6, false
 	case errors.Is(err, context.Canceled):
@@ -177,6 +179,8 @@ func recordingStageLabel(stage string) string {
 	switch stage {
 	case "recording_create":
 		return "建立錄影"
+	case "recording_retention":
+		return "設定永久保留"
 	case "recording_get":
 		return "查詢錄影"
 	case "package_create":

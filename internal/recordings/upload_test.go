@@ -38,23 +38,7 @@ func testUploadResume(t *testing.T, missing bool, rejections int, lostComplete b
 	intent.Prepare = false
 	intent.Publish = publish
 	intent.Input = t.TempDir()
-	paths := []string{"master.m3u8", "720p/index.m3u8", "720p/init.mp4", "720p/seg-000000.m4s"}
-	if err := os.Mkdir(filepath.Join(intent.Input, "720p"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		if err := os.WriteFile(filepath.Join(intent.Input, filepath.FromSlash(path)), []byte(path), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	inv, err := media.BuildPackageInventory(context.Background(), intent.Input, []media.RecordingRendition{{Name: "720p", Width: 1280, Height: 720, FrameRate: 30, VideoBitrate: 1500000, AudioBitrate: 128000, DurationSeconds: 5, SegmentCount: 1}}, "hls-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, _ := json.Marshal(inv)
-	if err := os.WriteFile(filepath.Join(intent.Input, "package.json"), manifest, 0600); err != nil {
-		t.Fatal(err)
-	}
+	inv, paths := writeTestPackage(t, intent.Input)
 	j, err := OpenJournal(t.TempDir(), journalFixtureID, &intent)
 	if err != nil {
 		t.Fatal(err)
@@ -235,4 +219,26 @@ func testUploadResume(t *testing.T, missing bool, rejections int, lostComplete b
 	if _, err := os.Stat(filepath.Join(intent.Input, "package.json")); err != nil {
 		t.Fatal("deleted user package")
 	}
+}
+
+func writeTestPackage(t *testing.T, dir string) (media.RecordingPackageInventory, []string) {
+	t.Helper()
+	paths := []string{"master.m3u8", "720p/index.m3u8", "720p/init.mp4", "720p/seg-000000.m4s"}
+	if err := os.Mkdir(filepath.Join(dir, "720p"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(path)), []byte(path), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv, err := media.BuildPackageInventory(context.Background(), dir, []media.RecordingRendition{{Name: "720p", Width: 1280, Height: 720, FrameRate: 30, VideoBitrate: 1500000, AudioBitrate: 128000, DurationSeconds: 5, SegmentCount: 1}}, "hls-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := json.Marshal(inv)
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), manifest, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return inv, paths
 }
