@@ -372,3 +372,15 @@ hhc bulletins publish --profile bulletins --number "$N" --date "$DATE" --sha256 
 供發布時核對。掃描完成後才送出發布，不通知訂戶。第 1739 期之前由 CMS
 再比對 historySource。發布會等候 CMS 回讀，若逾時請先以 get 核對。
 這些指令不會核准或發布歷史線上文字。
+
+### 歷史週報核文
+
+```sh
+hhc bulletins reading --profile bulletins --issue-id "$ISSUE_ID" --locale zh-Hant --json --no-input
+hhc bulletins extract-history --profile bulletins --issue-id "$ISSUE_ID" --asset-id "$ASSET_ID" --version "$CURRENT" --number "$N" --date "$DATE" --sha256 "$SHA" --json --no-input
+```
+
+reading 只顯示修訂、待合併、確認與工作狀態，省略原文、審核內容與下載連結。
+extract-history 只為尚未建立線上稿的歷史一般繁中刊本申請第一次擷取。
+先用 get 讀取發布後的現行版本。CMS 必須支援 historySource，且原檔已發布、
+指紋與清冊相符。收到排程回覆後請用 reading 追蹤，不會自動發稿或通知訂戶。

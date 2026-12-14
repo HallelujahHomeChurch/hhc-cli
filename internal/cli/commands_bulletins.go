@@ -18,13 +18,16 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	fs := c.flags()
 	profile := fs.String("profile", "", "")
 	var s api.BulletinSource
-	var id, asset, file, title, subtitle string
+	var id, asset, file, title, subtitle, locale string
 	var version int64
 	var preview bool
 	switch args[0] {
+	case "reading":
+		fs.StringVar(&id, "issue-id", "", "")
+		fs.StringVar(&locale, "locale", "zh-Hant", "")
 	case "get":
 		fs.StringVar(&id, "issue-id", "", "")
-	case "upload", "publish":
+	case "upload", "publish", "extract-history":
 		fs.IntVar(&s.Number, "number", 0, "")
 		fs.StringVar(&s.Date, "date", "", "")
 		fs.StringVar(&s.SHA, "sha256", "", "")
@@ -67,7 +70,7 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 			c.result.Data = map[string]any{"source": s, "dryRun": true, "sizeBytes": len(pdf), "notifySubscribers": false}
 			return c.finish(nil)
 		}
-	} else if !api.ValidRecordingID(id) || args[0] == "publish" && (!api.ValidBulletinAssetID(asset) || version != 2 || !s.Valid()) {
+	} else if !api.ValidRecordingID(id) || (args[0] == "publish" || args[0] == "extract-history") && (!api.ValidBulletinAssetID(asset) || version < 1 || !s.Valid() || args[0] == "publish" && version != 2 || args[0] == "extract-history" && s.Number >= 1739) {
 		return c.finish(auth.ErrInvalidAuthInput)
 	}
 	if !auth.ValidProfile(*profile) {
@@ -100,8 +103,12 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	switch args[0] {
 	case "upload":
 		c.result.Data, err = client.UploadBulletin(ctx, s, pdf, title, subtitle)
+	case "reading":
+		c.result.Data, err = client.BulletinReading(ctx, id, locale)
 	case "get":
 		c.result.Data, err = client.Bulletin(ctx, id)
+	case "extract-history":
+		c.result.Data, err = client.ExtractHistory(ctx, id, asset, s, version)
 	case "publish":
 		c.result.Data, err = client.PublishBulletin(ctx, id, asset, s, version)
 	}
