@@ -90,7 +90,7 @@ var commandHelp = map[string]string{
 	"bulletins":         "hhc bulletins upload | get | publish\n一般繁中週報 PDF，僅限同工本人登入。",
 	"bulletins upload":  "hhc bulletins upload --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
 	"bulletins get":     "hhc bulletins get --profile NAME --issue-id UUID",
-	"bulletins publish": "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id UUID --version 2",
+	"bulletins publish": "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id ASSET_ID --version 2",
 
 	"auth": `帳號操作
 
