@@ -20,6 +20,14 @@ const bulletinRead = "cms:bulletins:read"
 const bulletinWrite = "cms:bulletins:write"
 const bulletinPublish = "cms:bulletins:publish"
 
+var bulletinAssetID = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+// ValidBulletinAssetID accepts the Asset service's compact hex identifiers
+// and preserves the UUID form previously accepted by the command.
+func ValidBulletinAssetID(id string) bool {
+	return (bulletinAssetID.MatchString(id) && id != "00000000000000000000000000000000") || ValidRecordingID(id)
+}
+
 type BulletinSource struct {
 	Number int    `json:"issueNumber"`
 	Date   string `json:"issueDate"`
@@ -46,7 +54,7 @@ func (s BulletinSource) Valid() bool {
 	return s.Number > 0 && err == nil && e == nil && len(digest) == 32 && hex.EncodeToString(digest) == s.SHA
 }
 func (s BulletinSource) ValidatePDF(data []byte, title, subtitle string) error {
-	if !s.Valid() || strings.TrimSpace(title) == "" || len([]rune(subtitle)) > 300 || len(data) > 20<<20 || !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) || fmt.Sprintf("%x", sha256.Sum256(data)) != s.SHA {
+	if !s.Valid() || strings.TrimSpace(title) == "" || len([]rune(strings.TrimSpace(title))) > 200 || len([]rune(strings.TrimSpace(subtitle))) > 300 || len(data) > 20<<20 || !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) || fmt.Sprintf("%x", sha256.Sum256(data)) != s.SHA {
 		return auth.ErrInvalidAuthInput
 	}
 	return nil
@@ -143,7 +151,7 @@ func uploadBulletin(ctx context.Context, c bulletinAPI, s BulletinSource, pdf []
 		return b, err
 	}
 	asset := session.Asset.ID
-	if !ValidRecordingID(asset) || session.Asset.UploadStatus != "created" {
+	if !ValidBulletinAssetID(asset) || session.Asset.UploadStatus != "created" {
 		return b, ErrInvalidResponse
 	}
 	if err := putBulletin(ctx, session.UploadTarget, pdf); err != nil {
@@ -176,7 +184,7 @@ func (c *Client) PublishBulletin(ctx context.Context, id, asset string, s Bullet
 	return publishBulletin(ctx, c, id, asset, s, version)
 }
 func publishBulletin(ctx context.Context, c bulletinAPI, id, asset string, s BulletinSource, version int64) (Bulletin, error) {
-	if !s.Valid() || !ValidRecordingID(asset) || version != 2 {
+	if !s.Valid() || !ValidBulletinAssetID(asset) || version != 2 {
 		return Bulletin{}, auth.ErrInvalidAuthInput
 	}
 	if err := c.RequireScopes(bulletinRead, bulletinPublish); err != nil {
@@ -194,7 +202,7 @@ func publishBulletin(ctx context.Context, c bulletinAPI, id, asset string, s Bul
 	if err = c.request(ctx, "bulletin_scan", "GET", path+"/assets/"+asset, bulletinRead, nil, nil, &a); err != nil {
 		return b, err
 	}
-	if a.ID != asset || a.UploadStatus != "completed" || a.ScanStatus != "clean" || a.ProcessingStatus != "ready" {
+	if a.ID != asset || a.UploadStatus != "completed" || a.ScanStatus != "clean" || (a.ProcessingStatus != "ready" && a.ProcessingStatus != "not_required") {
 		return b, &Error{Code: "asset_not_ready"}
 	}
 	in := map[string]any{"series": "general", "locale": "zh-Hant", "notifySubscribers": false}

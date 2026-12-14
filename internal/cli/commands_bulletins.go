@@ -67,7 +67,7 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 			c.result.Data = map[string]any{"source": s, "dryRun": true, "sizeBytes": len(pdf), "notifySubscribers": false}
 			return c.finish(nil)
 		}
-	} else if !api.ValidRecordingID(id) || args[0] == "publish" && (!api.ValidRecordingID(asset) || version != 2 || !s.Valid()) {
+	} else if !api.ValidRecordingID(id) || args[0] == "publish" && (!api.ValidBulletinAssetID(asset) || version != 2 || !s.Valid()) {
 		return c.finish(auth.ErrInvalidAuthInput)
 	}
 	if !auth.ValidProfile(*profile) {
