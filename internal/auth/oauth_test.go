@@ -330,3 +330,18 @@ func TestHumanExchangeRejectsUntrustedResponsesWithoutRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestBulletinScopesHumanOnly(t *testing.T) {
+	scopes := []string{"cms:bulletins:read", "cms:bulletins:write", "cms:bulletins:publish"}
+	if _, err := humanScopes(scopes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recordingScopes(scopes); err == nil {
+		t.Fatal("service scopes expanded")
+	}
+	for _, scope := range []string{"cms:bulletins:read", "cms:bulletins:investigate", "cms:admin"} {
+		if _, err := humanScopes(append(scopes, scope)); err == nil {
+			t.Fatal("accepted duplicate or out-of-scope permission")
+		}
+	}
+}

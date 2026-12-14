@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"syscall"
 
 	"github.com/HallelujahHomeChurch/hhc-cli/internal/api"
@@ -88,6 +89,16 @@ func classifyCause(err error) (string, string, int, bool) {
 	}
 	var remote *api.Error
 	if errors.As(err, &remote) {
+		if strings.HasPrefix(remote.Stage, "bulletin_") {
+			switch remote.Code {
+			case "asset_not_ready":
+				return remote.Code, "週報 PDF 尚未通過掃描或處理，未送出發布。", 5, false
+			case "api_unavailable", "rate_limited":
+				return remote.Code, "週報服務暫時無法確認結果，請先查詢該期狀態。", 6, true
+			default:
+				return remote.Code, "無法確認週報操作結果，請核對期號、版本及 PDF 狀態。", 5, false
+			}
+		}
 		switch remote.Code {
 		case "api_unavailable", "rate_limited":
 			return remote.Code, "錄影服務暫時無法確認結果，請稍後重試。", 6, true

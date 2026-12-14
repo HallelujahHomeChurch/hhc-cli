@@ -79,7 +79,7 @@ func helpRequested(args []string) bool {
 		name, _, inline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		// These existing flags consume their next argv element even if it starts
 		// with '-'. Match flag.FlagSet semantics; titles/scopes remain literal data.
-		if strings.HasPrefix(arg, "-") && !inline && slices.Contains([]string{"profile", "client-id", "scope", "title", "cover", "operation-id", "output", "timeout", "directory"}, name) {
+		if strings.HasPrefix(arg, "-") && !inline && slices.Contains([]string{"profile", "client-id", "scope", "number", "date", "file", "sha256", "subtitle", "issue-id", "asset-id", "version", "title", "cover", "operation-id", "output", "timeout", "directory"}, name) {
 			i++
 		}
 	}
@@ -87,6 +87,11 @@ func helpRequested(args []string) bool {
 }
 
 var commandHelp = map[string]string{
+	"bulletins":         "hhc bulletins upload | get | publish\n一般繁中週報 PDF，僅限同工本人登入。",
+	"bulletins upload":  "hhc bulletins upload --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
+	"bulletins get":     "hhc bulletins get --profile NAME --issue-id UUID",
+	"bulletins publish": "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id UUID --version 2",
+
 	"auth": `帳號操作
 
   login   登入（一般帳號開啟瀏覽器）

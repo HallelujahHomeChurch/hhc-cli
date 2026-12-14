@@ -354,3 +354,21 @@ JSON error results retain schema 1, existing `code`, exit status, retryability a
 `resumeOperationId`, with optional `stage`, `httpStatus` and `serverCode` diagnostics.
 Only recognized server codes are retained; response messages, tokens and signed
 URLs are never printed or persisted.
+
+### 一般繁中週報
+
+用同工本人帳號的獨立設定檔，既有錄影設定檔可保留。首次授權需本人完成
+PKCE 登入。服務帳號不支援週報。請先核對完整 PDF、期號、日期和 SHA-256。
+
+```sh
+hhc auth login --profile bulletins --scope 'cms:bulletins:read cms:bulletins:write cms:bulletins:publish'
+hhc bulletins upload --dry-run --number "$N" --date "$DATE" --file "$PDF" --sha256 "$SHA" --title "$TITLE" --subtitle "$SUBTITLE"
+hhc bulletins upload --profile bulletins --number "$N" --date "$DATE" --file "$PDF" --sha256 "$SHA" --title "$TITLE" --subtitle "$SUBTITLE" --json --no-input
+hhc bulletins get --profile bulletins --issue-id "$ISSUE_ID"
+hhc bulletins publish --profile bulletins --number "$N" --date "$DATE" --sha256 "$SHA" --issue-id "$ISSUE_ID" --asset-id "$ASSET_ID" --version 2 --json --no-input
+```
+
+預演只驗本地檔案。上傳只接受新期，回傳的 id 和 versions[0].pdfAssetId
+供發布時核對。掃描完成後才送出發布，不通知訂戶。第 1739 期之前由 CMS
+再比對 historySource。發布會等候 CMS 回讀，若逾時請先以 get 核對。
+這些指令不會核准或發布歷史線上文字。

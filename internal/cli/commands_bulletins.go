@@ -1,0 +1,113 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"github.com/HallelujahHomeChurch/hhc-cli/internal/api"
+	"github.com/HallelujahHomeChurch/hhc-cli/internal/auth"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+func runBulletins(ctx context.Context, args []string, c *commandContext) int {
+	if len(args) == 0 {
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
+	fs := c.flags()
+	profile := fs.String("profile", "", "")
+	var s api.BulletinSource
+	var id, asset, file, title, subtitle string
+	var version int64
+	var preview bool
+	switch args[0] {
+	case "get":
+		fs.StringVar(&id, "issue-id", "", "")
+	case "upload", "publish":
+		fs.IntVar(&s.Number, "number", 0, "")
+		fs.StringVar(&s.Date, "date", "", "")
+		fs.StringVar(&s.SHA, "sha256", "", "")
+		if args[0] == "upload" {
+			fs.StringVar(&file, "file", "", "")
+			fs.StringVar(&title, "title", "", "")
+			fs.StringVar(&subtitle, "subtitle", "", "")
+			fs.BoolVar(&preview, "dry-run", false, "")
+		} else {
+			fs.StringVar(&id, "issue-id", "", "")
+			fs.StringVar(&asset, "asset-id", "", "")
+			fs.Int64Var(&version, "version", 0, "")
+		}
+	default:
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
+	c.result.Command = "bulletins " + args[0]
+	if err := c.parse(fs, args[1:]); err != nil {
+		return c.finish(err)
+	}
+	var pdf []byte
+	if args[0] == "upload" {
+		f, err := os.Open(file)
+		if err != nil {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 20<<20 {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		pdf, err = io.ReadAll(io.LimitReader(f, (20<<20)+1))
+		if err != nil {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		if err = s.ValidatePDF(pdf, title, subtitle); err != nil {
+			return c.finish(err)
+		}
+		if preview {
+			c.result.Data = map[string]any{"source": s, "dryRun": true, "sizeBytes": len(pdf), "notifySubscribers": false}
+			return c.finish(nil)
+		}
+	} else if !api.ValidRecordingID(id) || args[0] == "publish" && (!api.ValidRecordingID(asset) || version != 2 || !s.Valid()) {
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
+	if !auth.ValidProfile(*profile) {
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
+	unlock, err := lockInstallation()
+	if err != nil {
+		return c.finish(err)
+	}
+	defer unlock()
+	dir, err := profileDirectory()
+	if err != nil {
+		return c.finish(err)
+	}
+	profiles := auth.NewProfiles(filepath.Join(dir, "HHC", "cli", "profiles"))
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	renew := func(ctx context.Context) (auth.Token, error) { return profiles.Token(ctx, *profile) }
+	token, err := renew(ctx)
+	if err != nil {
+		return c.finish(err)
+	}
+	p := token.Principal()
+	if p.Type != "human" || p.ClientID != "hhc-cli" {
+		return c.finish(auth.ErrPermissionDenied)
+	}
+	c.result.Profile = profile
+	c.result.Principal = &p
+	client := api.NewClient(token, renew)
+	switch args[0] {
+	case "upload":
+		c.result.Data, err = client.UploadBulletin(ctx, s, pdf, title, subtitle)
+	case "get":
+		c.result.Data, err = client.Bulletin(ctx, id)
+	case "publish":
+		c.result.Data, err = client.PublishBulletin(ctx, id, asset, s, version)
+	}
+	var remote *api.Error
+	if errors.As(err, &remote) {
+		remote.Stage = "bulletin_" + args[0]
+	}
+	return c.finish(err)
+}

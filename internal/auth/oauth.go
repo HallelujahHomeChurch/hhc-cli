@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -87,7 +88,7 @@ func (c *HumanClient) Login(ctx context.Context, options HumanLoginOptions) (Hum
 	if options.NoInput {
 		return HumanCredentials{}, ErrAuthenticationRequired
 	}
-	scope, err := recordingScopes(options.Scopes)
+	scope, err := humanScopes(options.Scopes)
 	if err != nil || !validDeviceID(options.DeviceID) {
 		return HumanCredentials{}, ErrInvalidAuthInput
 	}
@@ -247,7 +248,7 @@ func (c *HumanClient) Refresh(ctx context.Context, previous HumanCredentials, de
 		return HumanCredentials{}, ErrInvalidAuthInput
 	}
 	if len(scopes) > 0 {
-		if _, err := recordingScopes(scopes); err != nil {
+		if _, err := humanScopes(scopes); err != nil {
 			return HumanCredentials{}, err
 		}
 	}
@@ -329,4 +330,27 @@ func (c *HumanClient) exchangeHuman(ctx context.Context, form url.Values, reques
 		return HumanCredentials{}, ErrAuthenticationRequired
 	}
 	return HumanCredentials{access: Token{value: wire.AccessToken, expiresAt: expires, scope: strings.Join(actual, " "), principal: *wire.Principal}, refresh: wire.RefreshToken}, nil
+}
+
+func humanScopes(scopes []string) (string, error) {
+	if len(scopes) == 0 {
+		return "", ErrInvalidAuthInput
+	}
+	scopes = slices.Clone(scopes)
+	slices.Sort(scopes)
+	seen := map[string]bool{}
+	for _, v := range scopes {
+		if seen[v] {
+			return "", ErrInvalidAuthInput
+		}
+		seen[v] = true
+		switch v {
+		case "cms:bulletins:read", "cms:bulletins:write", "cms:bulletins:publish":
+		default:
+			if _, err := recordingScopes([]string{v}); err != nil {
+				return "", err
+			}
+		}
+	}
+	return strings.Join(scopes, " "), nil
 }
