@@ -258,7 +258,8 @@ func decodeResponse(response *http.Response, result any, expectedStatus ...int) 
 		return ErrInvalidResponse
 	}
 	limit := int64(1 << 20)
-	if _, reading := result.(*readingState); reading {
+	switch result.(type) {
+	case *readingState, *retryState:
 		limit = 10 << 20 // One 8 MiB document and the surrounding CMS state.
 	}
 	if _, packageResponse := result.(*Package); packageResponse {
