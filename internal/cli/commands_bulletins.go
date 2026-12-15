@@ -20,7 +20,7 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	var s api.BulletinSource
 	var id, asset, traditional, file, title, subtitle, locale string
 	var version int64
-	var preview bool
+	var preview, retry bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
 	uploading := args[0] == "upload" || args[0] == "upload-hans"
 	switch args[0] {
@@ -30,7 +30,10 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	case "get":
 		fs.StringVar(&id, "issue-id", "", "")
 	case "upload", "publish", "upload-hans", "publish-hans", "extract-history", "retry-layout":
-		if args[0] == "retry-layout" || args[0] == "publish-hans" {
+		if args[0] == "extract-history" {
+			fs.BoolVar(&retry, "retry", false, "")
+		}
+		if args[0] == "retry-layout" || args[0] == "publish-hans" || args[0] == "extract-history" {
 			fs.BoolVar(&preview, "dry-run", false, "")
 		}
 		fs.IntVar(&s.Number, "number", 0, "")
@@ -58,6 +61,9 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	c.result.Command = "bulletins " + args[0]
 	if err := c.parse(fs, args[1:]); err != nil {
 		return c.finish(err)
+	}
+	if args[0] == "extract-history" && preview && !retry {
+		return c.finish(auth.ErrInvalidAuthInput)
 	}
 	if hans && (!api.ValidRecordingID(id) || !api.ValidBulletinAssetID(traditional) || version < 1 || !s.Valid() || s.Number >= 1739) {
 		return c.finish(auth.ErrInvalidAuthInput)
@@ -133,7 +139,11 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	case "retry-layout":
 		c.result.Data, err = client.RetryBulletinLayout(ctx, id, asset, s, version, preview)
 	case "extract-history":
-		c.result.Data, err = client.ExtractHistory(ctx, id, asset, s, version)
+		if retry {
+			c.result.Data, err = client.RetryHistoryExtraction(ctx, id, asset, s, version, preview)
+		} else {
+			c.result.Data, err = client.ExtractHistory(ctx, id, asset, s, version)
+		}
 	case "publish":
 		c.result.Data, err = client.PublishBulletin(ctx, id, asset, s, version)
 	}

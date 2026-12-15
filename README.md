@@ -381,9 +381,22 @@ hhc bulletins extract-history --profile bulletins --issue-id "$ISSUE_ID" --asset
 ```
 
 reading 只顯示修訂、待合併、確認與工作狀態，省略原文、審核內容與下載連結。
-extract-history 只為尚未建立線上稿的歷史一般繁中刊本申請第一次擷取。
+不加旗標的 extract-history 只為尚未建立線上稿的歷史一般繁中刊本申請第一次擷取。
 先用 get 讀取發布後的現行版本。CMS 必須支援 historySource，且原檔已發布、
 指紋與清冊相符。收到排程回覆後請用 reading 追蹤，不會自動發稿或通知訂戶。
+
+若首次私人歷史辨識因 `recognition_failed` 失敗，修正原因後可預演一次重試。
+
+```sh
+hhc bulletins extract-history --retry --dry-run --profile bulletins --issue-id "$ISSUE_ID" --asset-id "$ASSET_ID" --version "$CURRENT" --number "$N" --date "$DATE" --sha256 "$SHA" --json --no-input
+```
+
+預演只讀取刊期、已發布繁中 PDF 的掃描狀態與 SHA-256、線上工作及重試資格。
+限定一般繁中第 1739 期以前、線上版本 1、無稿、無發布且未啟用自動發布。
+CMS 若未回傳原工作可重試的證明，CLI 會停止。移除 `--dry-run` 並保留
+`--retry` 後會再次核對，帶上原失敗工作 ID、原件資料及非零線上版本。
+CMS 寫入時另核對原操作者。這項操作不發布、不通知，也不會改走一般擷取。
+若發生逾時或狀態已變動，請用 `reading` 查詢，不要重送。
 
 歷史一般繁中初稿排版失敗時，先確認排版問題已修正，再用同工帳號預演。
 
