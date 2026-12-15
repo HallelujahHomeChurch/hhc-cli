@@ -36,7 +36,7 @@ type commandGroup struct {
 
 var commandGroups = []commandGroup{
 	{"auth", "帳號登入與身分管理", true, runAuth},
-	{"bulletins", "一般繁中週報 PDF 上傳、發布與查詢", true, runBulletins},
+	{"bulletins", "一般繁中週報與歷史簡中 PDF 上傳、發布與查詢", true, runBulletins},
 	{"recordings", "錄影準備、上傳與發布", true, runRecordings},
 	{"install", "建立受管理安裝", false, runInstall},
 	{"update", "更新工具", false, runUpdate},

@@ -396,3 +396,24 @@ hhc bulletins retry-layout --profile bulletins --issue-id "$ISSUE_ID" --asset-id
 移除 `--dry-run` 後，CLI 透過 CMS 的還原功能將同一份初稿存成新修訂，
 排程重新驗證版面。還原需要週報發布權限，這一步只建立草稿，不會發稿或通知。
 收到錯誤或逾時時先用 `reading` 回查，不要重送。
+
+### 既有歷史刊期補上簡體 PDF
+
+適用於第 1739 期以前、只有一般繁中 PDF 且已刊登的期別。使用已核對的簡體整期
+原檔、期號、日期、簡體標題及 SHA-256。先以 `bulletins get` 取得現行期別版本和
+繁中 PDF 資產 ID。兩個命令的預演都會讀取 CMS，不會建立草稿或發布。
+
+```sh
+hhc bulletins upload-hans --profile bulletins --issue-id "$ISSUE_ID" --version "$CURRENT" --hant-asset-id "$HANT_ASSET" --number "$N" --date "$DATE" --sha256 "$HANS_SHA" --file "$HANS_PDF" --title "$HANS_TITLE" --subtitle "$HANS_SUBTITLE" --dry-run --json --no-input
+hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version "$AFTER_UPLOAD" --hant-asset-id "$HANT_ASSET" --asset-id "$HANS_ASSET" --number "$N" --date "$DATE" --sha256 "$HANS_SHA" --dry-run --json --no-input
+```
+
+上傳預演通過後，移除第一行的 `--dry-run` 上傳。取回應的 `data.issue.version`
+與 `data.assetId` 作為第二行的 AFTER_UPLOAD 與 HANS_ASSET。上傳後期別會暫時
+標為草稿，繁中版維持已刊。發布預演須等候掃描完成，並核對 CMS 資產狀態的
+`checksumSha256`。確認後移除第二行的 `--dry-run`，只發布一般簡中 PDF，不通知
+訂戶。成功時兩版都已刊，繁中資產與版次維持不變。
+
+請依期號序列化作業，避免同一期同時進行線上擷取、核稿或發布。CLI 會檢查工作
+狀態並以期別版本限制異動。收到錯誤或逾時時，先用 `get` 及 `reading` 回查。
+已刊簡中 PDF 不影響後續以繁中原件執行 `extract-history` 或 `retry-layout`。
