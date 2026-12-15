@@ -79,7 +79,7 @@ func extractHistory(ctx context.Context, c bulletinAPI, id, asset string, s Bull
 	if err != nil {
 		return nil, err
 	}
-	if b.ID != id || !b.matches(s, asset, version) || b.Status != "published" || b.Versions[0].Status != "published" {
+	if !b.publishedSource(id, asset, s, version) {
 		return nil, &Error{Code: "state_changed"}
 	}
 	source := struct {

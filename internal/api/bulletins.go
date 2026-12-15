@@ -35,17 +35,29 @@ type BulletinSource struct {
 }
 
 type Bulletin struct {
-	ID       string `json:"id"`
-	Number   int    `json:"issueNumber"`
-	Date     string `json:"issueDate"`
+	ID       string            `json:"id"`
+	Number   int               `json:"issueNumber"`
+	Date     string            `json:"issueDate"`
+	Status   string            `json:"status"`
+	Version  int64             `json:"version"`
+	Versions []bulletinEdition `json:"versions"`
+}
+
+type bulletinEdition struct {
+	Series   string `json:"series"`
+	Locale   string `json:"locale"`
+	Asset    string `json:"pdfAssetId"`
 	Status   string `json:"status"`
-	Version  int64  `json:"version"`
-	Versions []struct {
-		Series string `json:"series"`
-		Locale string `json:"locale"`
-		Asset  string `json:"pdfAssetId"`
-		Status string `json:"status"`
-	} `json:"versions"`
+	FileName string `json:"pdfFileName,omitempty"`
+	Revision int64  `json:"version,omitempty"`
+}
+
+// Keep the public CLI projection free of private source file names.
+func (v bulletinEdition) MarshalJSON() ([]byte, error) {
+	type wire bulletinEdition
+	v.FileName = ""
+	v.Revision = 0
+	return json.Marshal(wire(v))
 }
 
 func (s BulletinSource) Valid() bool {
@@ -126,8 +138,27 @@ func uploadBulletin(ctx context.Context, c bulletinAPI, s BulletinSource, pdf []
 	if err := c.RequireScopes(bulletinRead, bulletinWrite); err != nil {
 		return b, err
 	}
-	key := fmt.Sprintf("bulletin-%d-%x", s.Number, sha256.Sum256([]byte(s.Date+s.SHA)))
-	post := func(stage, path string, in any, out any, status int, version int64) error {
+	post := uploadPost(ctx, c, fmt.Sprintf("bulletin-%d-%x", s.Number, sha256.Sum256([]byte(s.Date+s.SHA))))
+	if err := post("create", "", map[string]any{"issueNumber": s.Number, "issueDate": s.Date}, &b, 201, 0); err != nil {
+		return Bulletin{}, err
+	}
+	if !ValidRecordingID(b.ID) || b.Number != s.Number || b.Date != s.Date || b.Version != 1 || b.Status != "draft" || len(b.Versions) != 0 {
+		return Bulletin{}, &Error{Code: "operation_conflict"}
+	}
+	result, asset, err := attachBulletin(ctx, post, b, s, pdf, title, subtitle, "zh-Hant")
+	if err != nil {
+		return b, err
+	}
+	if result.ID != b.ID || !result.matches(s, asset, 2) {
+		return b, ErrInvalidResponse
+	}
+	return result, nil
+}
+
+type uploadRequest func(stage, path string, in, out any, status int, version int64) error
+
+func uploadPost(ctx context.Context, c bulletinAPI, key string) uploadRequest {
+	return func(stage, path string, in any, out any, status int, version int64) error {
 		h := http.Header{}
 		h.Set("Idempotency-Key", key+"-"+stage)
 		if version > 0 {
@@ -136,40 +167,43 @@ func uploadBulletin(ctx context.Context, c bulletinAPI, s BulletinSource, pdf []
 		raw, _ := json.Marshal(in)
 		return c.request(ctx, "bulletin_"+stage, "POST", bulletinPath+path, bulletinWrite, raw, h, out, status)
 	}
-	if err := post("create", "", map[string]any{"issueNumber": s.Number, "issueDate": s.Date}, &b, 201, 0); err != nil {
-		return Bulletin{}, err
+}
+
+func attachBulletin(ctx context.Context, post uploadRequest, b Bulletin, s BulletinSource, pdf []byte, title, subtitle, locale string) (Bulletin, string, error) {
+	filename := fmt.Sprintf("%d.pdf", s.Number)
+	if locale == "zh-Hans" {
+		filename = fmt.Sprintf("%d-zh-Hans.pdf", s.Number)
 	}
-	if !ValidRecordingID(b.ID) || b.Number != s.Number || b.Date != s.Date || b.Version != 1 || b.Status != "draft" || len(b.Versions) != 0 {
-		return Bulletin{}, &Error{Code: "operation_conflict"}
-	}
-	input := map[string]any{"series": "general", "locale": "zh-Hant", "fileName": fmt.Sprintf("%d.pdf", s.Number), "mimeType": "application/pdf", "sizeBytes": len(pdf)}
+	input := map[string]any{"series": "general", "locale": locale, "fileName": filename, "mimeType": "application/pdf", "sizeBytes": len(pdf)}
 	var session struct {
 		Asset        struct{ ID, UploadStatus string }
 		UploadTarget blobTarget
 	}
 	if err := post("session", "/"+b.ID+"/upload-sessions", input, &session, 201, 0); err != nil {
-		return b, err
+		return b, "", err
 	}
 	asset := session.Asset.ID
 	if !ValidBulletinAssetID(asset) || session.Asset.UploadStatus != "created" {
-		return b, ErrInvalidResponse
+		return b, "", ErrInvalidResponse
+	}
+	for _, v := range b.Versions {
+		if v.Asset == asset {
+			return b, "", ErrInvalidResponse
+		}
 	}
 	if err := putBulletin(ctx, session.UploadTarget, pdf); err != nil {
-		return b, err
+		return b, "", err
 	}
 	input["title"], input["subtitle"], input["checksumSha256"] = title, subtitle, s.SHA
 	input["autoPublish"], input["notifySubscribers"] = false, false
-	if s.Number < 1739 {
+	if locale == "zh-Hant" && s.Number < 1739 {
 		input["historySource"] = s
 	}
 	var result Bulletin
 	if err := post("complete", "/"+b.ID+"/assets/"+asset+"/complete", input, &result, 200, b.Version); err != nil {
-		return b, err
+		return b, "", err
 	}
-	if result.ID != b.ID || !result.matches(s, asset, 2) {
-		return b, ErrInvalidResponse
-	}
-	return result, nil
+	return result, asset, nil
 }
 
 func (b Bulletin) matches(s BulletinSource, asset string, version int64) bool {
@@ -197,25 +231,11 @@ func publishBulletin(ctx context.Context, c bulletinAPI, id, asset string, s Bul
 	if !b.matches(s, asset, version) || b.Status != "draft" || b.Versions[0].Status != "draft" {
 		return b, &Error{Code: "state_changed"}
 	}
-	path := bulletinPath + "/" + id
-	var a struct{ ID, UploadStatus, ScanStatus, ProcessingStatus string }
-	if err = c.request(ctx, "bulletin_scan", "GET", path+"/assets/"+asset, bulletinRead, nil, nil, &a); err != nil {
+	if err := checkBulletinScan(ctx, c, id, asset, ""); err != nil {
 		return b, err
 	}
-	if a.ID != asset || a.UploadStatus != "completed" || a.ScanStatus != "clean" || (a.ProcessingStatus != "ready" && a.ProcessingStatus != "not_required") {
-		return b, &Error{Code: "asset_not_ready"}
-	}
-	in := map[string]any{"series": "general", "locale": "zh-Hant", "notifySubscribers": false}
-	if s.Number < 1739 {
-		in["historySource"] = s
-	}
-	raw, _ := json.Marshal(in)
-	var w struct{ ID string }
-	if err = c.request(ctx, "bulletin_publish", "POST", path+"/publish", bulletinPublish, raw, http.Header{"If-Match": {fmt.Sprintf(`"%d"`, version)}}, &w, 202); err != nil {
+	if err := submitPublication(ctx, c, id, "zh-Hant", s, version); err != nil {
 		return b, err
-	}
-	if w.ID == "" {
-		return b, ErrInvalidResponse
 	}
 	for {
 		select {
@@ -239,4 +259,36 @@ func publishBulletin(ctx context.Context, c bulletinAPI, id, asset string, s Bul
 			return b, &Error{Code: "publication_unconfirmed"}
 		}
 	}
+}
+
+func checkBulletinScan(ctx context.Context, c bulletinAPI, id, asset, sha string) error {
+	path := bulletinPath + "/" + id
+	var a struct{ ID, UploadStatus, ScanStatus, ProcessingStatus, ChecksumSHA256 string }
+	if err := c.request(ctx, "bulletin_scan", "GET", path+"/assets/"+asset, bulletinRead, nil, nil, &a); err != nil {
+		return err
+	}
+	if a.ID != asset || a.UploadStatus != "completed" || a.ScanStatus != "clean" || (a.ProcessingStatus != "ready" && a.ProcessingStatus != "not_required") {
+		return &Error{Code: "asset_not_ready"}
+	}
+	if sha != "" && a.ChecksumSHA256 != sha {
+		return &Error{Code: "state_changed"}
+	}
+	return nil
+}
+
+func submitPublication(ctx context.Context, c bulletinAPI, id, locale string, s BulletinSource, version int64) error {
+	path := bulletinPath + "/" + id
+	in := map[string]any{"series": "general", "locale": locale, "notifySubscribers": false}
+	if locale == "zh-Hant" && s.Number < 1739 {
+		in["historySource"] = s
+	}
+	raw, _ := json.Marshal(in)
+	var w struct{ ID string }
+	if err := c.request(ctx, "bulletin_publish", "POST", path+"/publish", bulletinPublish, raw, http.Header{"If-Match": {fmt.Sprintf(`"%d"`, version)}}, &w, 202); err != nil {
+		return err
+	}
+	if w.ID == "" {
+		return ErrInvalidResponse
+	}
+	return nil
 }

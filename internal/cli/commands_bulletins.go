@@ -18,30 +18,38 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	fs := c.flags()
 	profile := fs.String("profile", "", "")
 	var s api.BulletinSource
-	var id, asset, file, title, subtitle, locale string
+	var id, asset, traditional, file, title, subtitle, locale string
 	var version int64
 	var preview bool
+	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
+	uploading := args[0] == "upload" || args[0] == "upload-hans"
 	switch args[0] {
 	case "reading":
 		fs.StringVar(&id, "issue-id", "", "")
 		fs.StringVar(&locale, "locale", "zh-Hant", "")
 	case "get":
 		fs.StringVar(&id, "issue-id", "", "")
-	case "upload", "publish", "extract-history", "retry-layout":
-		if args[0] == "retry-layout" {
+	case "upload", "publish", "upload-hans", "publish-hans", "extract-history", "retry-layout":
+		if args[0] == "retry-layout" || args[0] == "publish-hans" {
 			fs.BoolVar(&preview, "dry-run", false, "")
 		}
 		fs.IntVar(&s.Number, "number", 0, "")
 		fs.StringVar(&s.Date, "date", "", "")
 		fs.StringVar(&s.SHA, "sha256", "", "")
-		if args[0] == "upload" {
+		if uploading {
 			fs.StringVar(&file, "file", "", "")
 			fs.StringVar(&title, "title", "", "")
 			fs.StringVar(&subtitle, "subtitle", "", "")
 			fs.BoolVar(&preview, "dry-run", false, "")
-		} else {
+		}
+		if hans {
+			fs.StringVar(&traditional, "hant-asset-id", "", "")
+		}
+		if args[0] != "upload" {
 			fs.StringVar(&id, "issue-id", "", "")
-			fs.StringVar(&asset, "asset-id", "", "")
+			if !uploading {
+				fs.StringVar(&asset, "asset-id", "", "")
+			}
 			fs.Int64Var(&version, "version", 0, "")
 		}
 	default:
@@ -51,8 +59,11 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	if err := c.parse(fs, args[1:]); err != nil {
 		return c.finish(err)
 	}
+	if hans && (!api.ValidRecordingID(id) || !api.ValidBulletinAssetID(traditional) || version < 1 || !s.Valid() || s.Number >= 1739) {
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
 	var pdf []byte
-	if args[0] == "upload" {
+	if uploading {
 		f, err := os.Open(file)
 		if err != nil {
 			return c.finish(auth.ErrInvalidAuthInput)
@@ -69,7 +80,7 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 		if err = s.ValidatePDF(pdf, title, subtitle); err != nil {
 			return c.finish(err)
 		}
-		if preview {
+		if preview && !hans {
 			c.result.Data = map[string]any{"source": s, "dryRun": true, "sizeBytes": len(pdf), "notifySubscribers": false}
 			return c.finish(nil)
 		}
@@ -107,7 +118,12 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	c.result.Profile = profile
 	c.result.Principal = &p
 	client := api.NewClient(token, renew)
+	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version}
 	switch args[0] {
+	case "upload-hans":
+		c.result.Data, err = client.UploadHans(ctx, in, pdf, title, subtitle, preview)
+	case "publish-hans":
+		c.result.Data, err = client.PublishHans(ctx, in, asset, preview)
 	case "upload":
 		c.result.Data, err = client.UploadBulletin(ctx, s, pdf, title, subtitle)
 	case "reading":
