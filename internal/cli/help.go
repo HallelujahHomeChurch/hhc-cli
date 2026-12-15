@@ -87,9 +87,10 @@ func helpRequested(args []string) bool {
 }
 
 var commandHelp = map[string]string{
+	"bulletins retry-layout":    "hhc bulletins retry-layout --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
 	"bulletins extract-history": "hhc bulletins extract-history --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH",
 	"bulletins reading":         "hhc bulletins reading --profile NAME --issue-id UUID [--locale zh-Hant|zh-Hans]",
-	"bulletins":                 "hhc bulletins upload | get | reading | publish | extract-history\n一般繁中週報 PDF，僅限同工本人登入。",
+	"bulletins":                 "hhc bulletins upload | get | reading | publish | extract-history | retry-layout\n一般繁中週報 PDF，僅限同工本人登入。",
 	"bulletins upload":          "hhc bulletins upload --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
 	"bulletins get":             "hhc bulletins get --profile NAME --issue-id UUID",
 	"bulletins publish":         "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id ASSET_ID --version 2",

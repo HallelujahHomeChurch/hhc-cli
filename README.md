@@ -384,3 +384,15 @@ reading 只顯示修訂、待合併、確認與工作狀態，省略原文、審
 extract-history 只為尚未建立線上稿的歷史一般繁中刊本申請第一次擷取。
 先用 get 讀取發布後的現行版本。CMS 必須支援 historySource，且原檔已發布、
 指紋與清冊相符。收到排程回覆後請用 reading 追蹤，不會自動發稿或通知訂戶。
+
+歷史一般繁中初稿排版失敗時，先確認排版問題已修正，再用同工帳號預演。
+
+```sh
+hhc bulletins retry-layout --profile bulletins --issue-id "$ISSUE_ID" --asset-id "$ASSET_ID" --version "$CURRENT" --number "$N" --date "$DATE" --sha256 "$SHA" --dry-run --json --no-input
+```
+
+這項預演會讀取 CMS，核對已發布 PDF、刊期版本、來源指紋與首次擷取修訂。
+只接受尚未編修、未確認、未發布、沒有待合併修訂且排版已失敗的初稿。
+移除 `--dry-run` 後，CLI 透過 CMS 的還原功能將同一份初稿存成新修訂，
+排程重新驗證版面。還原需要週報發布權限，這一步只建立草稿，不會發稿或通知。
+收到錯誤或逾時時先用 `reading` 回查，不要重送。
