@@ -84,7 +84,7 @@ func TestReleaseHistoryPlanBinding(t *testing.T) {
 			if action == "convert" {
 				target = 0
 			}
-			in := HistoryRelease{action, 7, 3, target, sha, dry, ""}
+			in := HistoryRelease{Action: action, Version: 7, CanonicalVersion: 3, TargetVersion: target, SourceChecksum: sha, DryRun: dry}
 			extra := ""
 			if !dry {
 				in.PlanHash = plan
@@ -114,6 +114,82 @@ func TestReleaseHistoryPlanBinding(t *testing.T) {
 			if _, err := releaseHistory(t.Context(), m, recordingID, in); err == nil || m.calls != 0 {
 				t.Fatal("unsafe mode")
 			}
+		}
+	}
+}
+
+func TestDelegatedHistoryReview(t *testing.T) {
+	source, plan := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	content, layout, digest := strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64)
+	for _, locale := range []string{"zh-Hant", "zh-Hans"} {
+		for _, dry := range []bool{true, false} {
+			target, revision, hansRevision := int64(0), int64(2), int64(0)
+			if locale == "zh-Hans" {
+				target, revision, hansRevision = 8, 3, 3
+			}
+			review := HistoryReview{locale, revision, content, layout, 4, digest}
+			in := HistoryRelease{Action: "review", Version: 7, CanonicalVersion: 3, TargetVersion: target, SourceChecksum: source, DryRun: dry, Review: &review}
+			extra := ""
+			if !dry {
+				in.PlanHash = plan
+				extra = `,"planHash":"` + plan + `"`
+			}
+			m := &releaseMock{bulletinMock: bulletinMock{t: t}, scopes: []string{bulletinWrite, bulletinPublish}, path: "zh-Hant/history-releases",
+				body:   fmt.Sprintf(`{"action":"review","canonicalVersion":3,"targetVersion":%d,"sourceChecksum":"%s","dryRun":%t%s,"review":{"locale":"%s","revision":%d,"contentHash":"%s","layoutValidationHash":"%s","pageCount":4,"reviewDigest":"%s"}}`, target, source, dry, extra, locale, revision, content, layout, digest),
+				result: fmt.Sprintf(`{"action":"review","dryRun":%t,"planHash":"%s","sourceRevision":2,"targetRevision":%d}`, dry, plan, hansRevision)}
+			out, err := releaseHistory(t.Context(), m, recordingID, in)
+			if err != nil || m.calls != 1 {
+				t.Fatal(err)
+			}
+			b, _ := json.Marshal(out)
+			if strings.Contains(string(b), digest) {
+				t.Fatal("private evidence leaked")
+			}
+			if locale == "zh-Hant" {
+				m.result = strings.Replace(m.result, `"sourceRevision":2`, `"sourceRevision":1`, 1)
+			} else {
+				m.result = strings.Replace(m.result, `"targetRevision":3`, `"targetRevision":2`, 1)
+			}
+			if _, err := releaseHistory(t.Context(), m, recordingID, in); err != ErrInvalidResponse {
+				t.Fatal("wrong review receipt")
+			}
+			for _, modify := range []func(*HistoryRelease){
+				func(i *HistoryRelease) { i.Review = nil },
+				func(i *HistoryRelease) { i.Action = "convert" },
+				func(i *HistoryRelease) { i.Review.Locale = "en" },
+				func(i *HistoryRelease) { i.Review.Locale = "zh-Hans"; i.TargetVersion = 0 },
+				func(i *HistoryRelease) { i.Review.Revision = 0 },
+				func(i *HistoryRelease) { i.Review.PageCount = 0 },
+				func(i *HistoryRelease) { i.Review.PageCount = 81 },
+				func(i *HistoryRelease) { i.Review.ContentHash = "" },
+				func(i *HistoryRelease) { i.Review.LayoutValidationHash = "" },
+				func(i *HistoryRelease) { i.Review.ReviewDigest = strings.ToUpper(digest) },
+				func(i *HistoryRelease) { i.DryRun = !dry },
+			} {
+				copyIn := in
+				copyReview := review
+				copyIn.Review = &copyReview
+				modify(&copyIn)
+				m.calls = 0
+				if _, err := releaseHistory(t.Context(), m, recordingID, copyIn); err == nil || m.calls != 0 {
+					t.Fatal("unsafe delegated review")
+				}
+			}
+		}
+	}
+}
+
+func TestReadingOnlyProjectsValidContentHash(t *testing.T) {
+	valid := strings.Repeat("c", 64)
+	for _, digest := range []string{valid, "private"} {
+		var rev readingRevision
+		raw := fmt.Sprintf(`{"document":{"layoutManifest":{"contentHash":%q},"text":"private"}}`, digest)
+		if err := json.Unmarshal([]byte(raw), &rev); err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(rev)
+		if err != nil || strings.Contains(string(out), "private") || strings.Contains(string(out), valid) != (digest == valid) {
+			t.Fatal("bad content projection")
 		}
 	}
 }

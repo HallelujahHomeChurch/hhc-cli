@@ -76,20 +76,42 @@ func confirmHistory(ctx context.Context, c bulletinAPI, id string, in HistoryCon
 	return result, nil
 }
 
+// HistoryReview identifies delegated evidence without creating a human confirmation.
+type HistoryReview struct {
+	Locale               string `json:"locale"`
+	Revision             int64  `json:"revision"`
+	ContentHash          string `json:"contentHash"`
+	LayoutValidationHash string `json:"layoutValidationHash"`
+	PageCount            int    `json:"pageCount"`
+	ReviewDigest         string `json:"reviewDigest"`
+}
+
+func (r HistoryReview) valid(targetVersion int64) bool {
+	return (r.Locale == "zh-Hant" || (r.Locale == "zh-Hans" && targetVersion > 0)) &&
+		r.Revision > 0 && r.PageCount > 0 && r.PageCount <= 80 &&
+		planDigest.MatchString(r.ContentHash) && planDigest.MatchString(r.LayoutValidationHash) && planDigest.MatchString(r.ReviewDigest)
+}
+
 type HistoryRelease struct {
-	Action           string `json:"action"`
-	Version          int64  `json:"-"`
-	CanonicalVersion int64  `json:"canonicalVersion"`
-	TargetVersion    int64  `json:"targetVersion"`
-	SourceChecksum   string `json:"sourceChecksum"`
-	DryRun           bool   `json:"dryRun"`
-	PlanHash         string `json:"planHash,omitempty"`
+	Action           string         `json:"action"`
+	Version          int64          `json:"-"`
+	CanonicalVersion int64          `json:"canonicalVersion"`
+	TargetVersion    int64          `json:"targetVersion"`
+	SourceChecksum   string         `json:"sourceChecksum"`
+	DryRun           bool           `json:"dryRun"`
+	PlanHash         string         `json:"planHash,omitempty"`
+	Review           *HistoryReview `json:"review,omitempty"`
 }
 
 func (in HistoryRelease) Valid() bool {
-	return (in.Action == "convert" || in.Action == "publish" || in.Action == "withdraw") &&
-		in.Version > 0 && in.CanonicalVersion > 0 && in.TargetVersion >= 0 && (in.TargetVersion > 0 || in.Action == "convert") &&
-		planDigest.MatchString(in.SourceChecksum) && ((in.DryRun && in.PlanHash == "") || (!in.DryRun && planDigest.MatchString(in.PlanHash)))
+	if in.Version < 1 || in.CanonicalVersion < 1 || in.TargetVersion < 0 || !planDigest.MatchString(in.SourceChecksum) ||
+		(in.DryRun && in.PlanHash != "") || (!in.DryRun && !planDigest.MatchString(in.PlanHash)) {
+		return false
+	}
+	if in.Action == "review" {
+		return in.Review != nil && in.Review.valid(in.TargetVersion)
+	}
+	return in.Review == nil && (in.Action == "convert" || (in.TargetVersion > 0 && (in.Action == "publish" || in.Action == "withdraw")))
 }
 
 type historyReleaseReceipt struct {
@@ -123,8 +145,17 @@ func releaseHistory(ctx context.Context, c bulletinAPI, id string, in HistoryRel
 		return nil, err
 	}
 	if out.Action != in.Action || out.DryRun == nil || *out.DryRun != in.DryRun || !planDigest.MatchString(out.PlanHash) ||
-		(!in.DryRun && out.PlanHash != in.PlanHash) || out.SourceRevision < 1 || out.TargetRevision == nil || *out.TargetRevision < 0 || (in.Action != "convert" && *out.TargetRevision == 0) {
+		(!in.DryRun && out.PlanHash != in.PlanHash) || out.SourceRevision < 1 || out.TargetRevision == nil || *out.TargetRevision < 0 || ((in.Action == "publish" || in.Action == "withdraw") && *out.TargetRevision == 0) {
 		return nil, ErrInvalidResponse
+	}
+	if review := in.Review; review != nil {
+		revision := out.SourceRevision
+		if review.Locale == "zh-Hans" {
+			revision = *out.TargetRevision
+		}
+		if review.Revision != revision || (in.TargetVersion == 0 && *out.TargetRevision != 0) {
+			return nil, ErrInvalidResponse
+		}
 	}
 	return out, nil
 }
