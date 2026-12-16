@@ -31,6 +31,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	var draft *api.HistoryImport
 	var confirm api.HistoryConfirmation
 	var release api.HistoryRelease
+	var layout api.ImportLayoutRetry
 	var preview, retry bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
 	uploading := args[0] == "upload" || args[0] == "upload-hans"
@@ -52,7 +53,12 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		fs.StringVar(&release.SourceChecksum, "sha256", "", "")
 		fs.BoolVar(&release.DryRun, "dry-run", false, "")
 		fs.StringVar(&release.PlanHash, "plan-hash", "", "")
-	case "import-history":
+	case "import-history", "retry-history-layout":
+		if args[0] == "retry-history-layout" {
+			fs.StringVar(&layout.DocumentID, "document-id", "", "")
+			fs.StringVar(&layout.LayoutJobID, "layout-job-id", "", "")
+			fs.StringVar(&layout.HistoryPlanHash, "history-plan-hash", "", "")
+		}
 		fs.StringVar(&id, "issue-id", "", "")
 		fs.StringVar(&file, "file", "", "")
 		fs.BoolVar(&preview, "dry-run", false, "")
@@ -96,14 +102,14 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		return c.finish(err)
 	}
 	// A repeated option must not override a reviewed version or turn a preview into a write.
-	if args[0] == "release-history" || args[0] == "confirm-history" {
+	if args[0] == "release-history" || args[0] == "confirm-history" || args[0] == "retry-history-layout" {
 		seen := map[string]bool{}
 		for _, arg := range args[1:] {
 			if !strings.HasPrefix(arg, "-") {
 				continue
 			}
 			key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			if seen[key] || (key == "dry-run" && !release.DryRun) {
+			if seen[key] || (key == "dry-run" && !release.DryRun && !preview) {
 				return c.finish(auth.ErrInvalidAuthInput)
 			}
 			seen[key] = true
@@ -147,7 +153,13 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		if !release.Valid() {
 			return c.finish(auth.ErrInvalidAuthInput)
 		}
-	} else if args[0] == "import-history" {
+	} else if args[0] == "import-history" || args[0] == "retry-history-layout" {
+		if args[0] == "retry-history-layout" {
+			layout.DryRun, layout.PlanHash = preview, plan
+			if !layout.Valid() {
+				return c.finish(auth.ErrInvalidAuthInput)
+			}
+		}
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > api.MaxHistoryDraftBytes {
 			return c.finish(auth.ErrInvalidAuthInput)
@@ -165,7 +177,11 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		if err != nil || int64(len(data)) != info.Size() {
 			return c.finish(auth.ErrInvalidAuthInput)
 		}
-		draft, err = api.ParseHistoryImport(data, preview, plan)
+		if args[0] == "retry-history-layout" {
+			draft, err = api.ParseHistoryImport(data, false, layout.HistoryPlanHash)
+		} else {
+			draft, err = api.ParseHistoryImport(data, preview, plan)
+		}
 		if err != nil {
 			return c.finish(err)
 		}
@@ -216,6 +232,8 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		c.result.Data, err = client.ConfirmHistory(ctx, id, confirm)
 	case "release-history":
 		c.result.Data, err = client.ReleaseHistory(ctx, id, release)
+	case "retry-history-layout":
+		c.result.Data, err = client.RetryImportedLayout(ctx, id, draft, layout)
 	case "import-history":
 		c.result.Data, err = client.ImportHistory(ctx, id, draft)
 	case "upload-hans":

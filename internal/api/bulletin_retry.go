@@ -41,11 +41,20 @@ type retryState struct {
 		AutoPublish *bool
 		Update      *bulletinJob
 	}
-	Extraction bulletinJob
-	Layout     bulletinJob
+	Extraction *bulletinJob
+	Layout     struct {
+		bulletinJob
+		ID        string
+		ErrorCode string
+	}
 }
 
 func (d retryState) eligible(id string, s BulletinSource, version int64) bool {
+	return d.failedFirstLayout(id, s, version) && d.Extraction != nil &&
+		d.Extraction.Status == "review_ready" && d.Extraction.ResultRevision != nil && *d.Extraction.ResultRevision == d.Local.Revision
+}
+
+func (d retryState) failedFirstLayout(id string, s BulletinSource, version int64) bool {
 	doc := d.Local.Document
 	// A fresh extraction starts at version 1. Queuing its first layout adds
 	// one version. A restore always advances both revision and version.
@@ -56,7 +65,6 @@ func (d retryState) eligible(id string, s BulletinSource, version int64) bool {
 		d.IncomingRevision == nil && d.PublishedRevision == nil && d.Confirmed != nil && !*d.Confirmed &&
 		d.MetadataSyncPending != nil && !*d.MetadataSyncPending &&
 		d.Automation.AutoPublish != nil && !*d.Automation.AutoPublish && d.Automation.Update == nil &&
-		d.Extraction.Status == "review_ready" && d.Extraction.ResultRevision != nil && *d.Extraction.ResultRevision == d.Local.Revision &&
 		d.Layout.Status == "failed" && d.Layout.ResultRevision == nil
 }
 
@@ -97,18 +105,22 @@ func retryBulletinLayout(ctx context.Context, c bulletinAPI, id, asset string, s
 	if dryRun {
 		return layoutRetry{DryRun: true, DocumentID: d.DocumentID, Version: d.Version, Revision: d.Local.Revision}, nil
 	}
-	raw, err := json.Marshal(map[string]int64{"canonicalVersion": version})
+	return restoreLayout(ctx, c, path, d)
+}
+
+func restoreLayout(ctx context.Context, c bulletinAPI, path string, d retryState) (layoutRetry, error) {
+	raw, err := json.Marshal(map[string]int64{"canonicalVersion": d.CanonicalVersion})
 	if err != nil {
-		return nil, err
+		return layoutRetry{}, err
 	}
 	headers := http.Header{"If-Match": {fmt.Sprintf(`"%d"`, d.Version)}}
 	path += fmt.Sprintf("/revisions/%d/restore", d.Local.Revision)
 	var result layoutRetry
 	if err := c.request(ctx, "bulletin_retry_layout", http.MethodPost, path, bulletinPublish, raw, headers, &result, http.StatusOK); err != nil {
-		return nil, err
+		return layoutRetry{}, err
 	}
 	if result.DryRun || result.DocumentID != d.DocumentID || result.Version != d.Version+1 || result.Revision != d.Local.Revision+1 || !ValidRecordingID(result.LayoutJobID) {
-		return nil, ErrInvalidResponse
+		return layoutRetry{}, ErrInvalidResponse
 	}
 	return result, nil
 }

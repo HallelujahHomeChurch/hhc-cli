@@ -43,7 +43,7 @@ func scanBulletinSession(ctx context.Context, r io.Reader, c *commandContext, ru
 			return c.finish(auth.ErrInvalidAuthInput)
 		}
 		switch args[0] {
-		case "reading", "retry-layout", "import-history", "confirm-history", "release-history":
+		case "reading", "retry-layout", "retry-history-layout", "import-history", "confirm-history", "release-history":
 		default:
 			return c.finish(auth.ErrInvalidAuthInput)
 		}

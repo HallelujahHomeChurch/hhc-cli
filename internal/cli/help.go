@@ -87,19 +87,20 @@ func helpRequested(args []string) bool {
 }
 
 var commandHelp = map[string]string{
-	"bulletins upload-hans":     "hhc bulletins upload-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
-	"bulletins publish-hans":    "hhc bulletins publish-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --asset-id ID --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
-	"bulletins confirm-history": "hhc bulletins confirm-history --profile NAME --issue-id UUID --locale zh-Hant|zh-Hans --version ONLINE --canonical-version CURRENT --revision LOCAL --layout-hash SHA256 --page-count COUNT",
-	"bulletins release-history": "hhc bulletins release-history --profile NAME --issue-id UUID --action convert|publish|withdraw --version HANT --canonical-version CURRENT --target-version HANS --sha256 PDF_SHA256 (--dry-run | --plan-hash SHA256)",
-	"bulletins session":         "hhc bulletins session --profile NAME --json --no-input",
-	"bulletins import-history":  "hhc bulletins import-history --profile NAME --issue-id UUID --file DRAFT.json (--dry-run | --plan-hash SHA256)",
-	"bulletins retry-layout":    "hhc bulletins retry-layout --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
-	"bulletins extract-history": "hhc bulletins extract-history --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH [--retry [--dry-run]]",
-	"bulletins reading":         "hhc bulletins reading --profile NAME --issue-id UUID [--locale zh-Hant|zh-Hans]",
-	"bulletins":                 "hhc bulletins upload | get | reading | publish | upload-hans | publish-hans | extract-history | import-history | confirm-history | release-history | retry-layout | session\n一般繁中週報與歷史簡中 PDF，僅限同工本人登入。",
-	"bulletins upload":          "hhc bulletins upload --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
-	"bulletins get":             "hhc bulletins get --profile NAME --issue-id UUID",
-	"bulletins publish":         "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id ASSET_ID --version 2",
+	"bulletins upload-hans":          "hhc bulletins upload-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
+	"bulletins publish-hans":         "hhc bulletins publish-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --asset-id ID --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
+	"bulletins confirm-history":      "hhc bulletins confirm-history --profile NAME --issue-id UUID --locale zh-Hant|zh-Hans --version ONLINE --canonical-version CURRENT --revision LOCAL --layout-hash SHA256 --page-count COUNT",
+	"bulletins release-history":      "hhc bulletins release-history --profile NAME --issue-id UUID --action convert|publish|withdraw --version HANT --canonical-version CURRENT --target-version HANS --sha256 PDF_SHA256 (--dry-run | --plan-hash SHA256)",
+	"bulletins retry-history-layout": "hhc bulletins retry-history-layout --profile NAME --issue-id UUID --file DRAFT.json --history-plan-hash SHA256 --document-id UUID --layout-job-id UUID (--dry-run | --plan-hash SHA256)",
+	"bulletins session":              "hhc bulletins session --profile NAME --json --no-input",
+	"bulletins import-history":       "hhc bulletins import-history --profile NAME --issue-id UUID --file DRAFT.json (--dry-run | --plan-hash SHA256)",
+	"bulletins retry-layout":         "hhc bulletins retry-layout --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
+	"bulletins extract-history":      "hhc bulletins extract-history --profile NAME --issue-id UUID --asset-id ID --version CURRENT --number N --date YYYY-MM-DD --sha256 HASH [--retry [--dry-run]]",
+	"bulletins reading":              "hhc bulletins reading --profile NAME --issue-id UUID [--locale zh-Hant|zh-Hans]",
+	"bulletins":                      "hhc bulletins upload | get | reading | publish | upload-hans | publish-hans | extract-history | import-history | confirm-history | release-history | retry-layout | retry-history-layout | session\n一般繁中週報與歷史簡中 PDF，僅限同工本人登入。",
+	"bulletins upload":               "hhc bulletins upload --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
+	"bulletins get":                  "hhc bulletins get --profile NAME --issue-id UUID",
+	"bulletins publish":              "hhc bulletins publish --profile NAME --number N --date YYYY-MM-DD --sha256 HASH --issue-id UUID --asset-id ASSET_ID --version 2",
 
 	"auth": `帳號操作
 
