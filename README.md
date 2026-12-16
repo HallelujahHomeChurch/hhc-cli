@@ -436,6 +436,27 @@ hhc bulletins reading --profile bulletins --issue-id "$ISSUE_ID" --locale zh-Han
 遇到逾時先回查狀態，相同帳號、來源與計畫的重送可取得原回條。若原件或內容已變動，
 請重新核對並預演，不可覆蓋既有草稿。
 
+### 重試歷史匯入首稿的失敗排版
+
+`retry-layout` 仍只處理擷取完成後的首稿。結構化匯入的首稿請另用
+`retry-history-layout`。需要原匯入同工帳號與週報讀取、編輯、發布權限。
+保留原始匯入用的 JSON 檔，以及正式匯入收據中的 `planHash`、`documentId`
+和 `layoutJobId`。若原始檔含有 `historyFailedJobId`，請原樣保留。
+
+```sh
+hhc bulletins retry-history-layout --profile bulletins --issue-id "$ISSUE_ID" --file "$DRAFT_JSON" --history-plan-hash "$IMPORT_PLAN" --document-id "$DOC" --layout-job-id "$FAILED_LAYOUT" --dry-run --json --no-input
+```
+
+預演只讀取資料。CLI 會比對已刊繁中 PDF、期別版本、檔案指紋和掃描狀態，
+確認線上稿仍是版本 2 的第 1 版，未核文、未發布、無自動發布或待合併資料，
+且原始排版工作已失敗。確認後只將 `--dry-run` 換成
+`--plan-hash "$RETRY_PLAN"`，填入這次重試預演回傳的 `planHash`。
+
+正式送件時，CLI 會再查狀態，並向 CMS 重送原匯入請求以核實收據。
+只有 CMS 回傳同一筆匯入的 `replay=true` 且工作和版本全數吻合，
+才會還原第 1 版並建立第 2 版，保留失敗紀錄。此操作只重排一次，
+不核文、不發布。遇到錯誤先用 `reading` 確認目前狀態，避免重複送件。
+
 ### 既有歷史刊期補上簡體 PDF
 
 適用於第 1739 期以前、只有一般繁中 PDF 且已刊登的期別。使用已核對的簡體整期
@@ -491,7 +512,7 @@ hhc bulletins release-history --profile bulletins --issue-id "$ISSUE_ID" --actio
 ["reading","--issue-id","00000000-0000-4000-8000-000000000041","--locale","zh-Hant"]
 ```
 
-僅接受 reading、retry-layout、import-history、confirm-history 與 release-history。
+僅接受 reading、retry-layout、import-history、retry-history-layout、confirm-history 與 release-history。
 每次核文、預演和正式送件仍分行執行。依上一行的回覆確認後再傳下一行，
 不要把未核對的資料直接導入批次登入。
 同一程序使用一個帳號，沿用記憶體中的存取權杖，到期才由既有系統憑證庫續期。

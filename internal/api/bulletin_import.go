@@ -113,6 +113,14 @@ func importHistory(ctx context.Context, c bulletinAPI, id string, in *HistoryImp
 	if err = checkBulletinScan(ctx, c, id, in.asset, in.source.SHA); err != nil {
 		return nil, err
 	}
+	out, err := submitHistoryImport(ctx, c, id, in, false)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func submitHistoryImport(ctx context.Context, c bulletinAPI, id string, in *HistoryImport, replayOnly bool) (historyImportReceipt, error) {
 	match := `"0"`
 	if in.failedJob != "" {
 		match = `"1"`
@@ -120,22 +128,22 @@ func importHistory(ctx context.Context, c bulletinAPI, id string, in *HistoryImp
 	path := bulletinPath + "/" + id + "/online/general/zh-Hant/history-imports"
 	var out historyImportReceipt
 	codes := []int{http.StatusOK}
-	if in.plan != "" {
+	if in.plan != "" && !replayOnly {
 		codes = append(codes, http.StatusAccepted)
 	}
-	if err = c.request(ctx, "bulletin_import", http.MethodPost, path, bulletinWrite, in.body, http.Header{"If-Match": {match}}, &out, codes...); err != nil {
-		return nil, err
+	if err := c.request(ctx, "bulletin_import", http.MethodPost, path, bulletinWrite, in.body, http.Header{"If-Match": {match}}, &out, codes...); err != nil {
+		return historyImportReceipt{}, err
 	}
-	if out.DryRun == nil || out.Replay == nil || *out.DryRun != (in.plan == "") || !planDigest.MatchString(out.PlanHash) {
-		return nil, ErrInvalidResponse
+	if out.DryRun == nil || out.Replay == nil || (replayOnly && !*out.Replay) || *out.DryRun != (in.plan == "") || !planDigest.MatchString(out.PlanHash) {
+		return historyImportReceipt{}, ErrInvalidResponse
 	}
 	if *out.DryRun {
 		if *out.Replay || out.LayoutJobID != "" || out.Revision != 0 || out.Version != 0 ||
 			(in.failedJob == "" && out.DocumentID != "") || (in.failedJob != "" && !ValidRecordingID(out.DocumentID)) {
-			return nil, ErrInvalidResponse
+			return historyImportReceipt{}, ErrInvalidResponse
 		}
 	} else if out.PlanHash != in.plan || out.Version != 2 || out.Revision != 1 || !ValidRecordingID(out.DocumentID) || !ValidRecordingID(out.LayoutJobID) {
-		return nil, ErrInvalidResponse
+		return historyImportReceipt{}, ErrInvalidResponse
 	}
 	return out, nil
 }
