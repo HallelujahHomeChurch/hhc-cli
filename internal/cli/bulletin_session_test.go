@@ -46,12 +46,13 @@ func TestBulletinSessionNoAuthForInvalidInput(t *testing.T) {
 func TestReviewSessionCommands(t *testing.T) {
 	input := `["retry-history-layout","--issue-id","test"]
 ["confirm-history","--issue-id","test"]
+["release-history","--action","review"]
 ["release-history","--action","convert"]
 ["release-history","--action","publish"]
 ["release-history","--action","withdraw"]`
 	c := &commandContext{output: io.Discard, diagnostics: io.Discard, jsonMode: true}
 	count := 0
-	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func([]string) int { count++; return 0 }); rc != 0 || count != 5 {
+	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func([]string) int { count++; return 0 }); rc != 0 || count != 6 {
 		t.Fatal(rc, count)
 	}
 	for _, name := range []string{"confirm-history", "release-history"} {
@@ -71,6 +72,10 @@ func TestReviewRejectsBeforeAuthentication(t *testing.T) {
 		"retry-history-layout" + common + "--dry-run",
 		"retry-history-layout --issue-id 00000000-0000-4000-8000-000000000041 --dry-run --history-plan-hash " + hash,
 		confirm, confirm + " --page-count 81", confirm + " --page-count 4 --accept-issues true", confirm + " --page-count 4 --revision 2",
+		release + " --action review --target-version 0 --dry-run",
+		release + " --action review --target-version 0 --locale zh-Hans --revision 2 --page-count 4 --layout-hash " + hash + " --content-hash " + hash + " --review-digest " + hash + " --dry-run",
+		release + " --action convert --target-version 0 --dry-run --review-digest " + hash,
+		release + " --action convert --target-version 0 --dry-run --revision 0",
 		release + " --action convert --dry-run", release + " --action publish --target-version 0 --dry-run", release + " --action publish --target-version 1",
 		release + " --action publish --target-version 1 --dry-run --plan-hash " + hash,
 		release + " --action convert --target-version 0 --dry-run=false --plan-hash " + hash,

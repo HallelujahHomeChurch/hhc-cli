@@ -483,24 +483,48 @@ hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version 
 限第 1739 期以前的一般週報。請先確認 CMS 與 Gateway 都支援
 `history-releases`，並使用有週報讀取、編輯和發布權限的同工帳號。
 
-1. 先用 `reading --locale zh-Hant` 取得繁中線上稿狀態，逐頁核對稿件與完整 PDF。
-   確認 `local.reviewCount` 為 0。以該次回傳的 `version`、`canonicalVersion`、
-   `local.revision`、`local.layoutValidationHash` 和 `local.pageCount` 明示核文。
-   這會記錄人工確認。CLI 會重新比對稿件，遇到待核問題就停止，不提供豁免。
+先確認本次採用的核文方式。繁中與簡中各自核文，每次只送一個語系。
+
+- **人工核文**。同工本人逐頁核對後，才使用 `confirm-history`。傳入該語系的
+  線上版本、期別版本、稿件版次、排版驗證碼與頁數。CLI 會重新比對稿件，
+  遇到待核問題就停止，不提供豁免。
+- **委託核文**。已獲委託且有外部核文憑證時，使用 `release-history --action review`。
+  CMS 會分開記錄委託核文與人工確認。保留核文憑證原件，`--review-digest` 只提交
+  憑證的 SHA-256（64 個小寫十六進位字元）。不要把憑證內容貼入命令或批次輸入。
+  從該語系 `reading` 的 `local` 取得 `revision`、`contentHash`、
+  `layoutValidationHash` 與 `pageCount`，逐一與憑證核對。若排版尚未完成、
+  有待核問題或憑證不符，請停止送件。
+
+1. 先用 `reading --locale zh-Hant` 核對繁中線上稿與原 PDF，確認
+   `local.reviewCount` 為 0，再依選定方式核文。
 2. 重新讀取繁中版本。以 `convert` 預演簡轉，核對結果與原 PDF 的 SHA-256，
    再用該次 `planHash` 送件。等待簡轉與排版完成。
-3. 以 `reading --locale zh-Hans` 取得簡中稿，逐頁核對後，以簡中自己的版本、
-   驗證碼與頁數執行 `confirm-history --locale zh-Hans`。
-4. 再次讀取繁簡兩稿，確認兩者都已核文。以 `publish` 預演並送件，一次發布
-   兩份線上稿。若須成對撤回，用 `withdraw` 另行預演與送件。
+3. 以 `reading --locale zh-Hans` 取得簡中稿。核對簡中稿後以簡中版次、
+   驗證碼和頁數另行核文。委託核文時須用簡中稿的內容雜湊和核文憑證。
+4. 重新讀取兩稿。核對兩份核文收據後，以 `publish` 預演並成對發布線上稿。
+   若須成對撤回，用 `withdraw` 另行預演與送件。
 
 每次 `release-history` 都要用最新繁中線上版本、期別版本、簡中線上版本
-（尚無簡中稿且動作為 `convert` 時填 0）以及原始繁中 PDF 的 SHA-256。
+以及原始繁中 PDF 的 SHA-256。尚無簡中稿時，繁中委託核文和簡轉可填
+`--target-version 0`。簡中委託核文必須提供現有簡中版本。
 正式送件僅將 `--dry-run` 換成 `--plan-hash "$PLAN_HASH"`。預演或送件失敗時，
 先重新查核狀態，勿直接重送。各個動作不會自動串接。
 
+人工核文時使用下列指令。
+
 ```sh
 hhc bulletins confirm-history --profile bulletins --issue-id "$ISSUE_ID" --locale "$LOCALE" --version "$ONLINE" --canonical-version "$CURRENT" --revision "$REVISION" --layout-hash "$LAYOUT_HASH" --page-count "$PAGE_COUNT" --json --no-input
+```
+
+委託核文時只使用以下預演指令，再按核對結果另行送件。
+
+```sh
+hhc bulletins release-history --profile bulletins --issue-id "$ISSUE_ID" --action review --version "$HANT" --canonical-version "$CURRENT" --target-version "$HANS" --sha256 "$SHA" --locale "$LOCALE" --revision "$REVISION" --content-hash "$CONTENT_HASH" --layout-hash "$LAYOUT_HASH" --page-count "$PAGE_COUNT" --review-digest "$REVIEW_DIGEST" --dry-run --json --no-input
+```
+
+以下範例適用於簡轉、成對發布或撤回。
+
+```sh
 hhc bulletins release-history --profile bulletins --issue-id "$ISSUE_ID" --action "$ACTION" --version "$HANT" --canonical-version "$CURRENT" --target-version "$HANS" --sha256 "$SHA" --dry-run --json --no-input
 ```
 

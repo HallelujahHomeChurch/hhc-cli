@@ -31,6 +31,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	var draft *api.HistoryImport
 	var confirm api.HistoryConfirmation
 	var release api.HistoryRelease
+	var review api.HistoryReview
 	var layout api.ImportLayoutRetry
 	var preview, retry bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
@@ -47,6 +48,12 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	case "release-history":
 		fs.StringVar(&id, "issue-id", "", "")
 		fs.StringVar(&release.Action, "action", "", "")
+		fs.StringVar(&review.Locale, "locale", "", "")
+		fs.Int64Var(&review.Revision, "revision", 0, "")
+		fs.StringVar(&review.ContentHash, "content-hash", "", "")
+		fs.StringVar(&review.LayoutValidationHash, "layout-hash", "", "")
+		fs.IntVar(&review.PageCount, "page-count", 0, "")
+		fs.StringVar(&review.ReviewDigest, "review-digest", "", "")
 		fs.Int64Var(&release.Version, "version", 0, "")
 		fs.Int64Var(&release.CanonicalVersion, "canonical-version", 0, "")
 		fs.Int64Var(&release.TargetVersion, "target-version", -1, "")
@@ -111,6 +118,12 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 			key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 			if seen[key] || (key == "dry-run" && !release.DryRun && !preview) {
 				return c.finish(auth.ErrInvalidAuthInput)
+			}
+			if args[0] == "release-history" {
+				switch key {
+				case "locale", "revision", "content-hash", "layout-hash", "page-count", "review-digest":
+					release.Review = &review
+				}
 			}
 			seen[key] = true
 		}
