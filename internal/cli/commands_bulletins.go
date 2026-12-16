@@ -12,6 +12,12 @@ import (
 )
 
 func runBulletins(ctx context.Context, args []string, c *commandContext) int {
+	if len(args) > 0 && args[0] == "session" {
+		return runBulletinSession(ctx, args[1:], c)
+	}
+	return runBulletinCommand(ctx, args, c, nil)
+}
+func runBulletinCommand(ctx context.Context, args []string, c *commandContext, session *bulletinSession) int {
 	if len(args) == 0 {
 		return c.finish(auth.ErrInvalidAuthInput)
 	}
@@ -134,25 +140,34 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 		return c.finish(err)
 	}
 	defer unlock()
-	dir, err := profileDirectory()
-	if err != nil {
-		return c.finish(err)
-	}
-	profiles := auth.NewProfiles(filepath.Join(dir, "HHC", "cli", "profiles"))
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	renew := func(ctx context.Context) (auth.Token, error) { return profiles.Token(ctx, *profile) }
-	token, err := renew(ctx)
-	if err != nil {
-		return c.finish(err)
+	if session == nil {
+		session = &bulletinSession{profile: *profile}
 	}
-	p := token.Principal()
+	if *profile != session.profile {
+		return c.finish(auth.ErrInvalidAuthInput)
+	}
+	if session.client == nil {
+		dir, err := profileDirectory()
+		if err != nil {
+			return c.finish(err)
+		}
+		profiles := auth.NewProfiles(filepath.Join(dir, "HHC", "cli", "profiles"))
+		renew := func(ctx context.Context) (auth.Token, error) { return profiles.Token(ctx, session.profile) }
+		token, err := renew(ctx)
+		if err != nil {
+			return c.finish(err)
+		}
+		session.client = api.NewClient(token, renew)
+	}
+	client := session.client
+	p := client.Principal()
 	if p.Type != "human" || p.ClientID != "hhc-cli" {
 		return c.finish(auth.ErrPermissionDenied)
 	}
 	c.result.Profile = profile
 	c.result.Principal = &p
-	client := api.NewClient(token, renew)
 	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version}
 	switch args[0] {
 	case "import-history":
