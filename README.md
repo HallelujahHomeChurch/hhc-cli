@@ -456,3 +456,16 @@ hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version 
 請依期號序列化作業，避免同一期同時進行線上擷取、核稿或發布。CLI 會檢查工作
 狀態並以期別版本限制異動。收到錯誤或逾時時，先用 `get` 及 `reading` 回查。
 已刊簡中 PDF 不影響後續以繁中原件執行 `extract-history` 或 `retry-layout`。
+
+### 週報批次登入
+
+執行 `hhc bulletins session --profile bulletins --json --no-input` 後，每行標準輸入提供一個 JSON 字串陣列，從子命令開始。每行回傳一份 JSON 結果。例如以下指令查詢草稿狀態。
+
+```json
+["reading","--issue-id","00000000-0000-4000-8000-000000000041","--locale","zh-Hant"]
+```
+
+僅接受 reading、retry-layout 與 import-history。每次預演和正式送件仍分開執行。
+同一程序使用一個帳號，沿用記憶體中的存取權杖，到期才由既有系統憑證庫續期。
+程序結束後仍保留原有帳號設定。第一個錯誤即停止，不能用每行參數改變帳號、
+輸出格式或登入方式。每次最多一萬行，啟動八小時後停止接受新指令。
