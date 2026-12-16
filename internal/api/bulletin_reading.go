@@ -15,11 +15,24 @@ type bulletinJob struct {
 	ResultRevision *int64 `json:"resultRevision"`
 }
 type readingRevision struct {
+	Document struct {
+		IssueID  string     `json:"issueId"`
+		Series   string     `json:"series"`
+		Locale   string     `json:"contentLocale"`
+		Pages    []struct{} `json:"pages"`
+		Manifest struct {
+			Hash string `json:"layoutValidationHash"`
+		} `json:"layoutManifest"`
+	} `json:"document"`
 	Revision int64      `json:"revision"`
 	Warnings []struct{} `json:"reviewIssues"`
 }
 
 type readingState struct {
+	DocumentID string `json:"documentId"`
+	Metadata   struct {
+		Number int `json:"issueNumber"`
+	} `json:"canonicalMetadata"`
 	IssueID          string           `json:"issueId"`
 	Series           string           `json:"series"`
 	Locale           string           `json:"contentLocale"`
@@ -38,10 +51,16 @@ type readingState struct {
 }
 
 func (r readingRevision) MarshalJSON() ([]byte, error) {
+	hash := r.Document.Manifest.Hash
+	if !planDigest.MatchString(hash) {
+		hash = ""
+	}
 	return json.Marshal(struct {
-		Revision    int64 `json:"revision"`
-		ReviewCount int   `json:"reviewCount"`
-	}{r.Revision, len(r.Warnings)})
+		LayoutValidationHash string `json:"layoutValidationHash,omitempty"`
+		PageCount            int    `json:"pageCount"`
+		Revision             int64  `json:"revision"`
+		ReviewCount          int    `json:"reviewCount"`
+	}{hash, len(r.Document.Pages), r.Revision, len(r.Warnings)})
 }
 
 func (c *Client) BulletinReading(ctx context.Context, id, locale string) (any, error) {

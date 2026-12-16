@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -28,10 +29,29 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	var version int64
 	var plan string
 	var draft *api.HistoryImport
+	var confirm api.HistoryConfirmation
+	var release api.HistoryRelease
 	var preview, retry bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
 	uploading := args[0] == "upload" || args[0] == "upload-hans"
 	switch args[0] {
+	case "confirm-history":
+		fs.StringVar(&id, "issue-id", "", "")
+		fs.StringVar(&confirm.Locale, "locale", "", "")
+		fs.Int64Var(&confirm.Version, "version", 0, "")
+		fs.Int64Var(&confirm.CanonicalVersion, "canonical-version", 0, "")
+		fs.Int64Var(&confirm.Revision, "revision", 0, "")
+		fs.StringVar(&confirm.LayoutHash, "layout-hash", "", "")
+		fs.IntVar(&confirm.PageCount, "page-count", 0, "")
+	case "release-history":
+		fs.StringVar(&id, "issue-id", "", "")
+		fs.StringVar(&release.Action, "action", "", "")
+		fs.Int64Var(&release.Version, "version", 0, "")
+		fs.Int64Var(&release.CanonicalVersion, "canonical-version", 0, "")
+		fs.Int64Var(&release.TargetVersion, "target-version", -1, "")
+		fs.StringVar(&release.SourceChecksum, "sha256", "", "")
+		fs.BoolVar(&release.DryRun, "dry-run", false, "")
+		fs.StringVar(&release.PlanHash, "plan-hash", "", "")
 	case "import-history":
 		fs.StringVar(&id, "issue-id", "", "")
 		fs.StringVar(&file, "file", "", "")
@@ -75,6 +95,20 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	if err := c.parse(fs, args[1:]); err != nil {
 		return c.finish(err)
 	}
+	// A repeated option must not override a reviewed version or turn a preview into a write.
+	if args[0] == "release-history" || args[0] == "confirm-history" {
+		seen := map[string]bool{}
+		for _, arg := range args[1:] {
+			if !strings.HasPrefix(arg, "-") {
+				continue
+			}
+			key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+			if seen[key] || (key == "dry-run" && !release.DryRun) {
+				return c.finish(auth.ErrInvalidAuthInput)
+			}
+			seen[key] = true
+		}
+	}
 	if args[0] == "extract-history" && preview && !retry {
 		return c.finish(auth.ErrInvalidAuthInput)
 	}
@@ -105,6 +139,14 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		}
 	} else if !api.ValidRecordingID(id) {
 		return c.finish(auth.ErrInvalidAuthInput)
+	} else if args[0] == "confirm-history" {
+		if !confirm.Valid() {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+	} else if args[0] == "release-history" {
+		if !release.Valid() {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
 	} else if args[0] == "import-history" {
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > api.MaxHistoryDraftBytes {
@@ -170,6 +212,10 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	c.result.Principal = &p
 	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version}
 	switch args[0] {
+	case "confirm-history":
+		c.result.Data, err = client.ConfirmHistory(ctx, id, confirm)
+	case "release-history":
+		c.result.Data, err = client.ReleaseHistory(ctx, id, release)
 	case "import-history":
 		c.result.Data, err = client.ImportHistory(ctx, id, draft)
 	case "upload-hans":

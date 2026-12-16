@@ -42,3 +42,43 @@ func TestBulletinSessionNoAuthForInvalidInput(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewSessionCommands(t *testing.T) {
+	input := `["confirm-history","--issue-id","test"]
+["release-history","--action","convert"]
+["release-history","--action","publish"]
+["release-history","--action","withdraw"]`
+	c := &commandContext{output: io.Discard, diagnostics: io.Discard, jsonMode: true}
+	count := 0
+	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func([]string) int { count++; return 0 }); rc != 0 || count != 4 {
+		t.Fatal(rc, count)
+	}
+	for _, name := range []string{"confirm-history", "release-history"} {
+		var out bytes.Buffer
+		if !showHelp([]string{"bulletins", name, "--help"}, &out) || !strings.Contains(out.String(), "--canonical-version") {
+			t.Fatal("missing command help")
+		}
+	}
+}
+
+func TestReviewRejectsBeforeAuthentication(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	common := " --issue-id 00000000-0000-4000-8000-000000000041 --version 7 --canonical-version 2 "
+	release := "release-history" + common + "--sha256 " + hash
+	confirm := "confirm-history" + common + "--locale zh-Hant --revision 3 --layout-hash " + hash
+	for _, row := range []string{
+		confirm, confirm + " --page-count 81", confirm + " --page-count 4 --accept-issues true", confirm + " --page-count 4 --revision 2",
+		release + " --action convert --dry-run", release + " --action publish --target-version 0 --dry-run", release + " --action publish --target-version 1",
+		release + " --action publish --target-version 1 --dry-run --plan-hash " + hash,
+		release + " --action convert --target-version 0 --dry-run=false --plan-hash " + hash,
+		release + " --action convert --target-version 0 --dry-run --dry-run=false --plan-hash " + hash,
+		release + " --action publish --target-version 1 --dry-run --action withdraw",
+	} {
+		c := &commandContext{output: io.Discard, diagnostics: io.Discard, jsonMode: true}
+		session := &bulletinSession{profile: "test"}
+		args := append(strings.Fields(row), "--profile", "test", "--json", "--no-input")
+		if rc := runBulletinCommand(t.Context(), args, c, session); rc == 0 || session.client != nil {
+			t.Fatal("unsafe command")
+		}
+	}
+}
