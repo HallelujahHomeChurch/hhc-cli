@@ -410,6 +410,32 @@ hhc bulletins retry-layout --profile bulletins --issue-id "$ISSUE_ID" --asset-id
 排程重新驗證版面。還原需要週報發布權限，這一步只建立草稿，不會發稿或通知。
 收到錯誤或逾時時先用 `reading` 回查，不要重送。
 
+### 匯入歷史週報結構化首稿
+
+僅適用於第 1739 期以前的一般繁中週報。先確認 CMS 與 Gateway 都已支援
+`history-imports`。用具有週報讀寫權限的同工帳號操作。準備不超過 4 MiB
+的 UTF-8 JSON 一般檔，放在私有目錄，請勿提交至版本庫。檔案依 CMS
+`OnlineBulletinHistoryDraftInput` 契約，包含 `dryRun: true`、`canonicalVersion`、
+`historySource`（原件資產、期號、日期、SHA-256）、`pages`、`components`
+及 `provenance`。若已有空白文件，另須附上原操作者核對過的失敗工作
+`historyFailedJobId`。檔案內不可放 `planHash`。
+
+```sh
+hhc bulletins import-history --profile bulletins --issue-id "$ISSUE_ID" --file "$DRAFT_JSON" --dry-run --json --no-input
+```
+
+預演會將內容送至 CMS 比對已刊登的原件和草稿狀態，不會寫入。核對原始 PDF、
+內容及欄位對照後，以預演回條的 `data.planHash` 搭配相同檔案送件。
+
+```sh
+hhc bulletins import-history --profile bulletins --issue-id "$ISSUE_ID" --file "$DRAFT_JSON" --plan-hash "$PLAN_HASH" --json --no-input
+hhc bulletins reading --profile bulletins --issue-id "$ISSUE_ID" --locale zh-Hant --json --no-input
+```
+
+送件只建立私人首稿並排程版面驗證。CLI 僅回傳摘要，沒有核准、發布或訂戶通知。
+遇到逾時先回查狀態，相同帳號、來源與計畫的重送可取得原回條。若原件或內容已變動，
+請重新核對並預演，不可覆蓋既有草稿。
+
 ### 既有歷史刊期補上簡體 PDF
 
 適用於第 1739 期以前、只有一般繁中 PDF 且已刊登的期別。使用已核對的簡體整期
