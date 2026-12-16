@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -121,4 +122,23 @@ func TestImportHistory(t *testing.T) {
 	run(true)
 	m.response = strings.Replace(m.response, digest, sha, 1)
 	run(false)
+}
+
+func TestHistoryImportHTTPStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		code    int
+		allowed []int
+		ok      bool
+	}{
+		{202, []int{200, 202}, true}, {200, []int{200, 202}, true},
+		{201, []int{200, 202}, false}, {202, nil, false}, {200, nil, true},
+		{200, []int{202}, false}, {202, []int{202}, true},
+	} {
+		resp := &http.Response{StatusCode: tc.code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"data":{"dryRun":false,"replay":false}}`))}
+		var receipt historyImportReceipt
+		err := decodeResponse(resp, &receipt, tc.allowed...)
+		if (err == nil) != tc.ok || (tc.ok && receipt.DryRun == nil) {
+			t.Errorf("HTTP %d allowed %v: %v", tc.code, tc.allowed, err)
+		}
+	}
 }

@@ -227,11 +227,10 @@ func decodeResponse(response *http.Response, result any, expectedStatus ...int) 
 			}
 		}
 	}()
-	status := http.StatusOK
-	if len(expectedStatus) == 1 {
-		status = expectedStatus[0]
+	if len(expectedStatus) == 0 {
+		expectedStatus = []int{http.StatusOK}
 	}
-	if response.StatusCode != status {
+	if !slices.Contains(expectedStatus, response.StatusCode) {
 		switch response.StatusCode {
 		case 403:
 			return auth.ErrPermissionDenied
