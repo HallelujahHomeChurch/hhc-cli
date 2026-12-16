@@ -457,6 +457,32 @@ hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version 
 狀態並以期別版本限制異動。收到錯誤或逾時時，先用 `get` 及 `reading` 回查。
 已刊簡中 PDF 不影響後續以繁中原件執行 `extract-history` 或 `retry-layout`。
 
+### 歷史週報核文與繁簡成對發布
+
+限第 1739 期以前的一般週報。請先確認 CMS 與 Gateway 都支援
+`history-releases`，並使用有週報讀取、編輯和發布權限的同工帳號。
+
+1. 先用 `reading --locale zh-Hant` 取得繁中線上稿狀態，逐頁核對稿件與完整 PDF。
+   確認 `local.reviewCount` 為 0。以該次回傳的 `version`、`canonicalVersion`、
+   `local.revision`、`local.layoutValidationHash` 和 `local.pageCount` 明示核文。
+   這會記錄人工確認。CLI 會重新比對稿件，遇到待核問題就停止，不提供豁免。
+2. 重新讀取繁中版本。以 `convert` 預演簡轉，核對結果與原 PDF 的 SHA-256，
+   再用該次 `planHash` 送件。等待簡轉與排版完成。
+3. 以 `reading --locale zh-Hans` 取得簡中稿，逐頁核對後，以簡中自己的版本、
+   驗證碼與頁數執行 `confirm-history --locale zh-Hans`。
+4. 再次讀取繁簡兩稿，確認兩者都已核文。以 `publish` 預演並送件，一次發布
+   兩份線上稿。若須成對撤回，用 `withdraw` 另行預演與送件。
+
+每次 `release-history` 都要用最新繁中線上版本、期別版本、簡中線上版本
+（尚無簡中稿且動作為 `convert` 時填 0）以及原始繁中 PDF 的 SHA-256。
+正式送件僅將 `--dry-run` 換成 `--plan-hash "$PLAN_HASH"`。預演或送件失敗時，
+先重新查核狀態，勿直接重送。各個動作不會自動串接。
+
+```sh
+hhc bulletins confirm-history --profile bulletins --issue-id "$ISSUE_ID" --locale "$LOCALE" --version "$ONLINE" --canonical-version "$CURRENT" --revision "$REVISION" --layout-hash "$LAYOUT_HASH" --page-count "$PAGE_COUNT" --json --no-input
+hhc bulletins release-history --profile bulletins --issue-id "$ISSUE_ID" --action "$ACTION" --version "$HANT" --canonical-version "$CURRENT" --target-version "$HANS" --sha256 "$SHA" --dry-run --json --no-input
+```
+
 ### 週報批次登入
 
 執行 `hhc bulletins session --profile bulletins --json --no-input` 後，每行標準輸入提供一個 JSON 字串陣列，從子命令開始。每行回傳一份 JSON 結果。例如以下指令查詢草稿狀態。
@@ -465,7 +491,9 @@ hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version 
 ["reading","--issue-id","00000000-0000-4000-8000-000000000041","--locale","zh-Hant"]
 ```
 
-僅接受 reading、retry-layout 與 import-history。每次預演和正式送件仍分開執行。
+僅接受 reading、retry-layout、import-history、confirm-history 與 release-history。
+每次核文、預演和正式送件仍分行執行。依上一行的回覆確認後再傳下一行，
+不要把未核對的資料直接導入批次登入。
 同一程序使用一個帳號，沿用記憶體中的存取權杖，到期才由既有系統憑證庫續期。
 程序結束後仍保留原有帳號設定。第一個錯誤即停止，不能用每行參數改變帳號、
 輸出格式或登入方式。每次最多一萬行，啟動八小時後停止接受新指令。
