@@ -20,10 +20,17 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	var s api.BulletinSource
 	var id, asset, traditional, file, title, subtitle, locale string
 	var version int64
+	var plan string
+	var draft *api.HistoryImport
 	var preview, retry bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
 	uploading := args[0] == "upload" || args[0] == "upload-hans"
 	switch args[0] {
+	case "import-history":
+		fs.StringVar(&id, "issue-id", "", "")
+		fs.StringVar(&file, "file", "", "")
+		fs.BoolVar(&preview, "dry-run", false, "")
+		fs.StringVar(&plan, "plan-hash", "", "")
 	case "reading":
 		fs.StringVar(&id, "issue-id", "", "")
 		fs.StringVar(&locale, "locale", "zh-Hant", "")
@@ -92,6 +99,28 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 		}
 	} else if !api.ValidRecordingID(id) {
 		return c.finish(auth.ErrInvalidAuthInput)
+	} else if args[0] == "import-history" {
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > api.MaxHistoryDraftBytes {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		defer f.Close()
+		actual, err := f.Stat()
+		if err != nil || !os.SameFile(info, actual) {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		data, err := io.ReadAll(io.LimitReader(f, api.MaxHistoryDraftBytes+1))
+		if err != nil || int64(len(data)) != info.Size() {
+			return c.finish(auth.ErrInvalidAuthInput)
+		}
+		draft, err = api.ParseHistoryImport(data, preview, plan)
+		if err != nil {
+			return c.finish(err)
+		}
 	} else if args[0] != "get" && args[0] != "reading" {
 		if !api.ValidBulletinAssetID(asset) || version < 1 || !s.Valid() || args[0] == "publish" && version != 2 || args[0] != "publish" && s.Number >= 1739 {
 			return c.finish(auth.ErrInvalidAuthInput)
@@ -126,6 +155,8 @@ func runBulletins(ctx context.Context, args []string, c *commandContext) int {
 	client := api.NewClient(token, renew)
 	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version}
 	switch args[0] {
+	case "import-history":
+		c.result.Data, err = client.ImportHistory(ctx, id, draft)
 	case "upload-hans":
 		c.result.Data, err = client.UploadHans(ctx, in, pdf, title, subtitle, preview)
 	case "publish-hans":
