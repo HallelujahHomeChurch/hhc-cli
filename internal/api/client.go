@@ -153,6 +153,11 @@ func (c *Client) request(ctx context.Context, stage, method, path, scope string,
 		if err != nil {
 			return auth.ErrInvalidAuthInput
 		}
+		// A submitted historical import must be reconciled before any resend,
+		// including after a 401. Token renewal before the first attempt is safe.
+		if stage == historyImportWrite {
+			req.GetBody = nil
+		}
 		req.Header = headers.Clone()
 		if req.Header == nil {
 			req.Header = make(http.Header)
@@ -171,7 +176,7 @@ func (c *Client) request(ctx context.Context, stage, method, path, scope string,
 		}
 		if response.StatusCode == 401 {
 			response.Body.Close()
-			if attempt == 1 {
+			if attempt == 1 || stage == historyImportWrite {
 				return auth.ErrAuthenticationRequired
 			}
 			if err := c.refresh(ctx); err != nil {

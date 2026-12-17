@@ -44,7 +44,9 @@ func TestBulletinSessionNoAuthForInvalidInput(t *testing.T) {
 }
 
 func TestReviewSessionCommands(t *testing.T) {
-	input := `["retry-history-layout","--issue-id","test"]
+	input := `["import-history","--issue-id","test","--file","draft.json","--dry-run"]
+["import-history","--issue-id","test","--file","draft.json","--plan-hash","test"]
+["retry-history-layout","--issue-id","test"]
 ["confirm-history","--issue-id","test"]
 ["release-history","--action","review"]
 ["release-history","--action","convert"]
@@ -52,7 +54,7 @@ func TestReviewSessionCommands(t *testing.T) {
 ["release-history","--action","withdraw"]`
 	c := &commandContext{output: io.Discard, diagnostics: io.Discard, jsonMode: true}
 	count := 0
-	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func([]string) int { count++; return 0 }); rc != 0 || count != 6 {
+	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func([]string) int { count++; return 0 }); rc != 0 || count != 8 {
 		t.Fatal(rc, count)
 	}
 	for _, name := range []string{"confirm-history", "release-history"} {

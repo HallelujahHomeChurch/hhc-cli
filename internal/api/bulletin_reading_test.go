@@ -10,12 +10,12 @@ import (
 
 func TestReadingStatusOmitsContent(t *testing.T) {
 	var state readingState
-	err := json.Unmarshal([]byte(`{"local":{"revision":2,"document":{"text":"private"},"reviewIssues":[{"message":"private"}]},"incomingRevision":4,"publishedRevision":1,"layout":{"status":"ready","errorCode":"private"}}`), &state)
+	err := json.Unmarshal([]byte(`{"baseRevision":1,"extraction":{"id":"00000000-0000-4000-8000-000000000061"},"local":{"revision":2,"document":{"text":"private"},"reviewIssues":[{"message":"private"}]},"incomingRevision":4,"publishedRevision":1,"layout":{"id":"private","status":"ready","errorCode":"private"}}`), &state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(state)
-	if err != nil || strings.Contains(string(b), "private") || !strings.Contains(string(b), `"reviewCount":1`) || !strings.Contains(string(b), `"incomingRevision":4`) {
+	if err != nil || strings.Contains(string(b), "private") || !strings.Contains(string(b), failedHistoryJob) || !strings.Contains(string(b), `"baseRevision":1`) || !strings.Contains(string(b), `"reviewCount":1`) || !strings.Contains(string(b), `"incomingRevision":4`) {
 		t.Fatal("incorrect reading status")
 	}
 }
