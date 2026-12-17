@@ -514,6 +514,22 @@ hhc bulletins publish-hans --profile bulletins --issue-id "$ISSUE_ID" --version 
 狀態並以期別版本限制異動。收到錯誤或逾時時，先用 `get` 及 `reading` 回查。
 已刊簡中 PDF 不影響後續以繁中原件執行 `extract-history` 或 `retry-layout`。
 
+#### 保留已刊繁簡線上版補上簡中 PDF
+
+若一般歷史週報的繁中 PDF 與兩版線上閱讀都已刊，且簡中 PDF 欄位仍為轉換時
+建立的空白草稿，請在上面兩行命令各加 `--preserve-historical-reading`。
+上傳的標題與副標須和現有簡中標題與副標完全相同。副標空白時省略 `--subtitle`。
+預設流程仍拒絕已刊線上版。保護模式需要 CMS 支援，無法用於換檔、未刊線上稿、
+待同步的異動或進行中的轉換。兩個命令皆可在批次登入中使用。
+
+依序執行上傳預演、正式上傳、發布預演與正式發布。每次確認
+`data.preserveHistoricalReading` 為 `true`，並核對 `data.reading` 中兩版
+文件 ID、版本、修訂、確認狀態、內容及排版指紋與頁數保持相同。已委派核文的
+`confirmed` 可為 `false`。本流程不代替個人核文、不重新發布線上版，也不通知訂戶。
+預演只能核對可讀資料，正式寫入時 CMS 另會鎖定兩版核文及來源，拒絕不符合的請求。
+完成上傳及發布各使期別和簡中 PDF 版號增加一次，均以當下期別版本做條件式寫入。
+若傳輸中斷、認證失效或回查不符，請先查核 CMS 狀態。CLI 不自動重送寫入。
+
 ### 歷史週報核文與繁簡成對發布
 
 限第 1739 期以前的一般週報。請先確認 CMS 與 Gateway 都支援
@@ -572,7 +588,7 @@ hhc bulletins release-history --profile bulletins --issue-id "$ISSUE_ID" --actio
 ["reading","--issue-id","00000000-0000-4000-8000-000000000041","--locale","zh-Hant"]
 ```
 
-僅接受 reading、retry-layout、import-history、retry-history-layout、confirm-history 與 release-history。
+僅接受 upload-hans、publish-hans、reading、retry-layout、import-history、retry-history-layout、confirm-history 與 release-history。
 每次核文、預演和正式送件仍分行執行。依上一行的回覆確認後再傳下一行，
 不要把未核對的資料直接導入批次登入。
 同一程序使用一個帳號，沿用記憶體中的存取權杖，到期才由既有系統憑證庫續期。

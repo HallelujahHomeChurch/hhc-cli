@@ -33,7 +33,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	var release api.HistoryRelease
 	var review api.HistoryReview
 	var layout api.ImportLayoutRetry
-	var preview, retry bool
+	var preview, retry, preserve bool
 	hans := args[0] == "upload-hans" || args[0] == "publish-hans"
 	uploading := args[0] == "upload" || args[0] == "upload-hans"
 	switch args[0] {
@@ -92,6 +92,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 			fs.BoolVar(&preview, "dry-run", false, "")
 		}
 		if hans {
+			fs.BoolVar(&preserve, "preserve-historical-reading", false, "")
 			fs.StringVar(&traditional, "hant-asset-id", "", "")
 		}
 		if args[0] != "upload" {
@@ -109,14 +110,14 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		return c.finish(err)
 	}
 	// A repeated option must not override a reviewed version or turn a preview into a write.
-	if args[0] == "import-history" || args[0] == "release-history" || args[0] == "confirm-history" || args[0] == "retry-history-layout" {
+	if hans || args[0] == "import-history" || args[0] == "release-history" || args[0] == "confirm-history" || args[0] == "retry-history-layout" {
 		seen := map[string]bool{}
 		for _, arg := range args[1:] {
 			if !strings.HasPrefix(arg, "-") {
 				continue
 			}
 			key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-			if seen[key] || (key == "dry-run" && !release.DryRun && !preview) {
+			if seen[key] || (key == "preserve-historical-reading" && !preserve) || (key == "dry-run" && !release.DryRun && !preview) {
 				return c.finish(auth.ErrInvalidAuthInput)
 			}
 			if args[0] == "release-history" {
@@ -239,7 +240,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 	}
 	c.result.Profile = profile
 	c.result.Principal = &p
-	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version}
+	in := api.HansOriginal{BulletinSource: s, IssueID: id, Traditional: traditional, Version: version, PreserveHistoricalReading: preserve}
 	switch args[0] {
 	case "confirm-history":
 		c.result.Data, err = client.ConfirmHistory(ctx, id, confirm)

@@ -44,6 +44,8 @@ type Bulletin struct {
 }
 
 type bulletinEdition struct {
+	Title    string `json:"title,omitempty"`
+	Subtitle string `json:"subtitle,omitempty"`
 	Series   string `json:"series"`
 	Locale   string `json:"locale"`
 	Asset    string `json:"pdfAssetId"`
@@ -55,7 +57,7 @@ type bulletinEdition struct {
 // Keep the public CLI projection free of private source file names.
 func (v bulletinEdition) MarshalJSON() ([]byte, error) {
 	type wire bulletinEdition
-	v.FileName = ""
+	v.Title, v.Subtitle, v.FileName = "", "", ""
 	v.Revision = 0
 	return json.Marshal(wire(v))
 }
@@ -108,6 +110,7 @@ func putBulletin(ctx context.Context, t blobTarget, pdf []byte) error {
 	if err != nil {
 		return ErrInvalidResponse
 	}
+	req.GetBody = nil // Never replay an ambiguous PDF transfer.
 	req.Header = h
 	client := http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
@@ -155,10 +158,10 @@ func uploadBulletin(ctx context.Context, c bulletinAPI, s BulletinSource, pdf []
 	return result, nil
 }
 
-type uploadRequest func(stage, path string, in, out any, status int, version int64) error
+type uploadRequest func(stage, path string, in map[string]any, out any, status int, version int64) error
 
 func uploadPost(ctx context.Context, c bulletinAPI, key string) uploadRequest {
-	return func(stage, path string, in any, out any, status int, version int64) error {
+	return func(stage, path string, in map[string]any, out any, status int, version int64) error {
 		h := http.Header{}
 		h.Set("Idempotency-Key", key+"-"+stage)
 		if version > 0 {
@@ -234,7 +237,7 @@ func publishBulletin(ctx context.Context, c bulletinAPI, id, asset string, s Bul
 	if err := checkBulletinScan(ctx, c, id, asset, ""); err != nil {
 		return b, err
 	}
-	if err := submitPublication(ctx, c, id, "zh-Hant", s, version); err != nil {
+	if err := submitPublication(ctx, c, id, "zh-Hant", s, version, false); err != nil {
 		return b, err
 	}
 	for {
@@ -276,18 +279,24 @@ func checkBulletinScan(ctx context.Context, c bulletinAPI, id, asset, sha string
 	return nil
 }
 
-func submitPublication(ctx context.Context, c bulletinAPI, id, locale string, s BulletinSource, version int64) error {
+func submitPublication(ctx context.Context, c bulletinAPI, id, locale string, s BulletinSource, version int64, preserve bool) error {
 	path := bulletinPath + "/" + id
 	in := map[string]any{"series": "general", "locale": locale, "notifySubscribers": false}
+	if preserve {
+		in["preserveHistoricalReading"] = true
+	}
 	if locale == "zh-Hant" && s.Number < 1739 {
 		in["historySource"] = s
 	}
 	raw, _ := json.Marshal(in)
-	var w struct{ ID string }
+	var w struct {
+		ID, Status       string
+		AggregateVersion int64
+	}
 	if err := c.request(ctx, "bulletin_publish", "POST", path+"/publish", bulletinPublish, raw, http.Header{"If-Match": {fmt.Sprintf(`"%d"`, version)}}, &w, 202); err != nil {
 		return err
 	}
-	if w.ID == "" {
+	if w.ID == "" || (preserve && (!ValidRecordingID(w.ID) || w.Status != "waiting_asset_scan" || w.AggregateVersion != version+1)) {
 		return ErrInvalidResponse
 	}
 	return nil

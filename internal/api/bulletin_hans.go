@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -14,17 +15,20 @@ import (
 // incoming Simplified source. This flow never creates issues or replaces files.
 type HansOriginal struct {
 	BulletinSource
-	IssueID     string
-	Version     int64
-	Traditional string
+	IssueID                   string
+	Version                   int64
+	Traditional               string
+	PreserveHistoricalReading bool
 }
 
 type hansResult struct {
-	Issue  Bulletin       `json:"issue"`
-	Asset  string         `json:"assetId,omitempty"`
-	Source BulletinSource `json:"source"`
-	DryRun bool           `json:"dryRun"`
-	Notify bool           `json:"notifySubscribers"`
+	Preserve bool           `json:"preserveHistoricalReading,omitempty"`
+	Reading  *publishedPair `json:"reading,omitempty"`
+	Issue    Bulletin       `json:"issue"`
+	Asset    string         `json:"assetId,omitempty"`
+	Source   BulletinSource `json:"source"`
+	DryRun   bool           `json:"dryRun"`
+	Notify   bool           `json:"notifySubscribers"`
 }
 
 func (b Bulletin) publishedSource(id, asset string, s BulletinSource, version int64) bool {
@@ -55,7 +59,7 @@ func (b Bulletin) publishedSource(id, asset string, s BulletinSource, version in
 }
 
 func (in HansOriginal) valid() bool {
-	return in.BulletinSource.Valid() && in.Number < 1739 && ValidRecordingID(in.IssueID) && ValidBulletinAssetID(in.Traditional) && in.Version > 0
+	return in.BulletinSource.Valid() && in.Number < 1739 && ValidRecordingID(in.IssueID) && ValidBulletinAssetID(in.Traditional) && in.Version > 0 && in.Version < math.MaxInt64
 }
 
 func (in HansOriginal) pair(b Bulletin, asset, status string, version int64) (bulletinEdition, bool) {
@@ -105,7 +109,7 @@ func (c *Client) UploadHans(ctx context.Context, in HansOriginal, pdf []byte, ti
 }
 
 func uploadHans(ctx context.Context, c bulletinAPI, in HansOriginal, pdf []byte, title, subtitle string, dry bool) (hansResult, error) {
-	out := hansResult{DryRun: dry, Source: in.BulletinSource}
+	out := hansResult{Preserve: in.PreserveHistoricalReading, DryRun: dry, Source: in.BulletinSource}
 	if !in.valid() || in.ValidatePDF(pdf, title, subtitle) != nil {
 		return out, auth.ErrInvalidAuthInput
 	}
@@ -116,20 +120,42 @@ func uploadHans(ctx context.Context, c bulletinAPI, in HansOriginal, pdf []byte,
 	if err != nil {
 		return out, err
 	}
-	if len(b.Versions) != 1 || !b.publishedSource(in.IssueID, in.Traditional, in.BulletinSource, in.Version) {
-		return out, &Error{Code: "state_changed"}
-	}
-	if err := in.checkReading(ctx, c, "zh-Hant"); err != nil {
-		return out, err
+	var editions [2]bulletinEdition
+	if in.PreserveHistoricalReading {
+		var ok bool
+		editions, ok = in.preservedEditions(b, "", "published", in.Version)
+		if !ok || in.Version >= math.MaxInt64-1 || editions[1].Title != title || editions[1].Subtitle != subtitle {
+			return out, &Error{Code: "state_changed"}
+		}
+		pins, err := in.publishedPair(ctx, c, editions, in.Version)
+		if err != nil {
+			return out, err
+		}
+		out.Reading = &pins
+	} else {
+		if len(b.Versions) != 1 || !b.publishedSource(in.IssueID, in.Traditional, in.BulletinSource, in.Version) {
+			return out, &Error{Code: "state_changed"}
+		}
+		if err := in.checkReading(ctx, c, "zh-Hant"); err != nil {
+			return out, err
+		}
 	}
 	out.Issue = b
 	if dry {
 		return out, nil
 	}
 	key := fmt.Sprintf("bulletin-hans-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s/%s", in.IssueID, in.Version, in.Traditional, in.SHA))))
+	if in.PreserveHistoricalReading {
+		key += "-preserve"
+	}
 	post := uploadPost(ctx, c, key)
-	checked := func(stage, path string, input, output any, status int, version int64) error {
-		if stage == "complete" {
+	checked := func(stage, path string, input map[string]any, output any, status int, version int64) error {
+		if stage == "complete" && in.PreserveHistoricalReading {
+			if err := in.recheckPublished(ctx, c, editions, in.Version, *out.Reading); err != nil {
+				return err
+			}
+			input["preserveHistoricalReading"] = true
+		} else if stage == "complete" {
 			if err := in.checkReading(ctx, c, "zh-Hant"); err != nil {
 				return err
 			}
@@ -140,14 +166,28 @@ func uploadHans(ctx context.Context, c bulletinAPI, in HansOriginal, pdf []byte,
 	if err != nil {
 		return out, err
 	}
-	if a, ok := in.pair(result, asset, "draft", in.Version+1); !ok || a != b.Versions[0] {
+	if in.PreserveHistoricalReading {
+		editions[1].Revision++
+		editions[1].Asset = asset
+		editions[1].FileName = fmt.Sprintf("%d-zh-Hans.pdf", in.Number)
+		if actual, ok := in.preservedEditions(result, asset, "draft", in.Version+1); !ok || actual != editions {
+			return out, ErrInvalidResponse
+		}
+	} else if a, ok := in.pair(result, asset, "draft", in.Version+1); !ok || a != b.Versions[0] {
 		return out, ErrInvalidResponse
 	}
 	current, err := c.Bulletin(ctx, in.IssueID)
 	if err != nil {
 		return out, err
 	}
-	if a, ok := in.pair(current, asset, "draft", in.Version+1); !ok || a != b.Versions[0] {
+	if in.PreserveHistoricalReading {
+		if actual, ok := in.preservedEditions(current, asset, "draft", in.Version+1); !ok || actual != editions {
+			return out, &Error{Code: "state_changed"}
+		}
+		if err := in.recheckPublished(ctx, c, editions, in.Version+1, *out.Reading); err != nil {
+			return out, err
+		}
+	} else if a, ok := in.pair(current, asset, "draft", in.Version+1); !ok || a != b.Versions[0] {
 		return out, &Error{Code: "state_changed"}
 	}
 	out.Issue, out.Asset = current, asset
@@ -159,7 +199,7 @@ func (c *Client) PublishHans(ctx context.Context, in HansOriginal, asset string,
 }
 
 func publishHans(ctx context.Context, c bulletinAPI, in HansOriginal, asset string, dry bool) (hansResult, error) {
-	out := hansResult{DryRun: dry, Source: in.BulletinSource, Asset: asset}
+	out := hansResult{Preserve: in.PreserveHistoricalReading, DryRun: dry, Source: in.BulletinSource, Asset: asset}
 	if !in.valid() || !ValidBulletinAssetID(asset) || asset == in.Traditional {
 		return out, auth.ErrInvalidAuthInput
 	}
@@ -170,23 +210,39 @@ func publishHans(ctx context.Context, c bulletinAPI, in HansOriginal, asset stri
 	if err != nil {
 		return out, err
 	}
-	before, ok := in.pair(b, asset, "draft", in.Version)
+	var editions [2]bulletinEdition
+	var before bulletinEdition
+	var ok bool
+	if in.PreserveHistoricalReading {
+		editions, ok = in.preservedEditions(b, asset, "draft", in.Version)
+	} else {
+		before, ok = in.pair(b, asset, "draft", in.Version)
+	}
 	if !ok {
 		return out, &Error{Code: "state_changed"}
 	}
 	if err := checkBulletinScan(ctx, c, in.IssueID, asset, in.SHA); err != nil {
 		return out, err
 	}
-	for _, locale := range []string{"zh-Hans", "zh-Hant"} {
-		if err := in.checkReading(ctx, c, locale); err != nil {
+	if in.PreserveHistoricalReading {
+		pins, err := in.publishedPair(ctx, c, editions, in.Version)
+		if err != nil {
 			return out, err
+		}
+		out.Reading = &pins
+		editions[1].Revision++
+	} else {
+		for _, locale := range []string{"zh-Hans", "zh-Hant"} {
+			if err := in.checkReading(ctx, c, locale); err != nil {
+				return out, err
+			}
 		}
 	}
 	out.Issue = b
 	if dry {
 		return out, nil
 	}
-	if err := submitPublication(ctx, c, in.IssueID, "zh-Hans", in.BulletinSource, in.Version); err != nil {
+	if err := submitPublication(ctx, c, in.IssueID, "zh-Hans", in.BulletinSource, in.Version, in.PreserveHistoricalReading); err != nil {
 		return out, err
 	}
 	for {
@@ -194,9 +250,21 @@ func publishHans(ctx context.Context, c bulletinAPI, in HansOriginal, asset stri
 		if err != nil {
 			return out, err
 		}
-		a, ok := in.pair(current, asset, current.Status, in.Version+1)
-		if !ok || a != before {
-			return out, &Error{Code: "state_changed"}
+		if in.PreserveHistoricalReading {
+			editions[1].Status = current.Status
+			if actual, ok := in.preservedEditions(current, asset, current.Status, in.Version+1); !ok || actual != editions {
+				return out, &Error{Code: "state_changed"}
+			}
+			if current.Status == "published" {
+				if err := in.recheckPublished(ctx, c, editions, in.Version+1, *out.Reading); err != nil {
+					return out, err
+				}
+			}
+		} else {
+			a, ok := in.pair(current, asset, current.Status, in.Version+1)
+			if !ok || a != before {
+				return out, &Error{Code: "state_changed"}
+			}
 		}
 		switch current.Status {
 		case "published":

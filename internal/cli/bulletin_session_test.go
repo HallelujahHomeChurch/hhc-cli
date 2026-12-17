@@ -92,3 +92,28 @@ func TestReviewRejectsBeforeAuthentication(t *testing.T) {
 		}
 	}
 }
+
+func TestHansSessionCommands(t *testing.T) {
+	input := `["upload-hans","--file","source.pdf","--dry-run"]
+["publish-hans","--asset-id","test"]
+["upload-hans","--preserve-historical-reading","--file","source.pdf","--dry-run"]
+["publish-hans","--preserve-historical-reading","--asset-id","test"]`
+	c := &commandContext{output: io.Discard, diagnostics: io.Discard, jsonMode: true}
+	calls := 0
+	if rc := scanBulletinSession(t.Context(), strings.NewReader(input), c, func(args []string) int { calls++; return 0 }); rc != 0 || calls != 4 {
+		t.Fatal("session rejected Hans operation")
+	}
+	for _, name := range []string{"upload-hans", "publish-hans"} {
+		var out bytes.Buffer
+		if !showHelp([]string{"bulletins", name, "--help"}, &out) || !strings.Contains(out.String(), "--preserve-historical-reading") {
+			t.Fatal("missing help")
+		}
+		for _, option := range []string{"--dry-run --dry-run=false", "--preserve-historical-reading=false", "--preserve-historical-reading --preserve-historical-reading", "--version 4 --version 5"} {
+			sess := &bulletinSession{profile: "test"}
+			args := strings.Fields(name + " --profile test --issue-id 00000000-0000-4000-8000-000000000041 --number 1730 --date 2025-01-05 --hant-asset-id " + strings.Repeat("c", 32) + " --sha256 " + strings.Repeat("b", 64) + " --version 5 --asset-id " + strings.Repeat("e", 32) + " " + option)
+			if runBulletinCommand(t.Context(), args, c, sess) == 0 || sess.client != nil {
+				t.Fatal("unsafe flags")
+			}
+		}
+	}
+}
