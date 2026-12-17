@@ -24,14 +24,14 @@ type hansMock struct {
 
 func newHansMock(t *testing.T) (*hansMock, HansOriginal, []byte) {
 	pdf := []byte("%PDF-1.7\n%%EOF")
-	s := HansOriginal{BulletinSource{1730, "2025-01-05", fmt.Sprintf("%x", sha256.Sum256(pdf))}, recordingID, 4, pdfAssetID}
-	b := Bulletin{recordingID, s.Number, s.Date, "published", 4, []bulletinEdition{{"general", "zh-Hant", pdfAssetID, "published", "private.pdf", 2}}}
+	s := HansOriginal{BulletinSource{1730, "2025-01-05", fmt.Sprintf("%x", sha256.Sum256(pdf))}, recordingID, 4, pdfAssetID, false}
+	b := Bulletin{recordingID, s.Number, s.Date, "published", 4, []bulletinEdition{{"", "", "general", "zh-Hant", pdfAssetID, "published", "private.pdf", 2}}}
 	return &hansMock{bulletinMock: bulletinMock{t: t, issue: b}, sha: s.SHA, scan: "clean"}, s, pdf
 }
 func (m *hansMock) draft() {
 	m.issue.Version++
 	m.issue.Status = "draft"
-	m.issue.Versions = append([]bulletinEdition{{"general", "zh-Hans", hansID, "draft", "1730-zh-Hans.pdf", 1}}, m.issue.Versions...)
+	m.issue.Versions = append([]bulletinEdition{{"", "", "general", "zh-Hans", hansID, "draft", "1730-zh-Hans.pdf", 1}}, m.issue.Versions...)
 }
 func (m *hansMock) request(_ context.Context, stage, method, path, scope string, body []byte, h http.Header, out any, status ...int) error {
 	base := bulletinPath + "/" + recordingID

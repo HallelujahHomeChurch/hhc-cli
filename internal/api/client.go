@@ -145,6 +145,7 @@ func (c *Client) request(ctx context.Context, stage, method, path, scope string,
 			return err
 		}
 	}
+	singleAttempt := stage == historyImportWrite || stage == "bulletin_session" || stage == "bulletin_complete" || stage == "bulletin_publish"
 	for attempt := 0; attempt < 2; attempt++ {
 		if !slices.Contains(strings.Fields(c.token.Scope()), scope) {
 			return auth.ErrPermissionDenied
@@ -153,9 +154,9 @@ func (c *Client) request(ctx context.Context, stage, method, path, scope string,
 		if err != nil {
 			return auth.ErrInvalidAuthInput
 		}
-		// A submitted historical import must be reconciled before any resend,
+		// A submitted bulletin write must be reconciled before any resend,
 		// including after a 401. Token renewal before the first attempt is safe.
-		if stage == historyImportWrite {
+		if singleAttempt {
 			req.GetBody = nil
 		}
 		req.Header = headers.Clone()
@@ -176,7 +177,7 @@ func (c *Client) request(ctx context.Context, stage, method, path, scope string,
 		}
 		if response.StatusCode == 401 {
 			response.Body.Close()
-			if attempt == 1 || stage == historyImportWrite {
+			if attempt == 1 || singleAttempt {
 				return auth.ErrAuthenticationRequired
 			}
 			if err := c.refresh(ctx); err != nil {

@@ -87,8 +87,8 @@ func helpRequested(args []string) bool {
 }
 
 var commandHelp = map[string]string{
-	"bulletins upload-hans":          "hhc bulletins upload-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--dry-run]",
-	"bulletins publish-hans":         "hhc bulletins publish-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --asset-id ID --number N --date YYYY-MM-DD --sha256 HASH [--dry-run]",
+	"bulletins upload-hans":          "hhc bulletins upload-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --number N --date YYYY-MM-DD --sha256 HASH --file PDF --title TITLE [--subtitle TEXT] [--preserve-historical-reading] [--dry-run]",
+	"bulletins publish-hans":         "hhc bulletins publish-hans --profile NAME --issue-id UUID --version CURRENT --hant-asset-id ID --asset-id ID --number N --date YYYY-MM-DD --sha256 HASH [--preserve-historical-reading] [--dry-run]",
 	"bulletins confirm-history":      "hhc bulletins confirm-history --profile NAME --issue-id UUID --locale zh-Hant|zh-Hans --version ONLINE --canonical-version CURRENT --revision LOCAL --layout-hash SHA256 --page-count COUNT",
 	"bulletins release-history":      "hhc bulletins release-history --profile NAME --issue-id UUID --action review|convert|publish|withdraw [--locale zh-Hant|zh-Hans --revision LOCAL --content-hash SHA256 --layout-hash SHA256 --page-count COUNT --review-digest SHA256] --version HANT --canonical-version CURRENT --target-version HANS --sha256 PDF_SHA256 (--dry-run | --plan-hash SHA256)",
 	"bulletins retry-history-layout": "hhc bulletins retry-history-layout --profile NAME --issue-id UUID --file DRAFT.json --history-plan-hash SHA256 --document-id UUID --layout-job-id UUID (--dry-run | --plan-hash SHA256)",
