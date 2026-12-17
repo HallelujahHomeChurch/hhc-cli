@@ -4,16 +4,42 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/HallelujahHomeChurch/hhc-cli/internal/auth"
 )
 
+const historyImportWrite = "bulletin_import_write"
+
 const MaxHistoryDraftBytes = 4 << 20
 
 var planDigest = regexp.MustCompile("^[0-9a-f]{64}$")
+
+// This is a compare-and-swap condition on the original extraction, never
+// permission to replace an arbitrary Local document.
+type extractorDraft struct {
+	DocumentID      string
+	Version         int64
+	BaseRevision    int64
+	LocalRevision   int64
+	ExtractionJobID string
+	LayoutJobID     string
+}
+
+func (d *extractorDraft) parse(raw json.RawMessage) bool {
+	return importFields(raw, map[string]any{
+		"documentId": &d.DocumentID, "version": &d.Version,
+		"baseRevision": &d.BaseRevision, "localRevision": &d.LocalRevision,
+		"extractionJobId": &d.ExtractionJobID, "layoutJobId": &d.LayoutJobID,
+	}) && ValidRecordingID(d.DocumentID) && ValidRecordingID(d.ExtractionJobID) && ValidRecordingID(d.LayoutJobID) &&
+		d.DocumentID != d.ExtractionJobID && d.DocumentID != d.LayoutJobID && d.ExtractionJobID != d.LayoutJobID &&
+		d.Version >= 2 && d.Version < math.MaxInt64 && d.BaseRevision == 1 &&
+		d.LocalRevision > d.BaseRevision && d.LocalRevision < math.MaxInt64
+}
 
 // HistoryImport is a validated request. Private source data must never become
 // CLI output or be written to operation journals.
@@ -22,6 +48,7 @@ type HistoryImport struct {
 	asset     string
 	version   int64
 	failedJob string
+	extractor *extractorDraft
 	plan      string
 	body      []byte
 }
@@ -52,11 +79,11 @@ func ParseHistoryImport(raw []byte, dry bool, plan string) (*HistoryImport, erro
 	}
 	in := &HistoryImport{plan: plan}
 	var preview bool
-	var source, failed json.RawMessage
+	var source, failed, extractor json.RawMessage
 	var pages, components, locations []json.RawMessage
 	if !importFields(raw, map[string]any{
 		"canonicalVersion": &in.version, "historySource": &source, "dryRun": &preview,
-		"historyFailedJobId": &failed, "pages": &pages, "components": &components, "provenance": &locations,
+		"historyFailedJobId": &failed, "historyExtractorDraft": &extractor, "pages": &pages, "components": &components, "provenance": &locations,
 	}) || !preview || in.version < 1 || len(pages) < 4 || len(pages) > 40 || len(components) < 6 || len(components) > 256 ||
 		len(locations) < 1 || len(locations) > 50000 || !importFields(source, map[string]any{
 		"issueNumber": &in.source.Number, "issueDate": &in.source.Date, "checksumSha256": &in.source.SHA, "assetId": &in.asset,
@@ -64,6 +91,13 @@ func ParseHistoryImport(raw []byte, dry bool, plan string) (*HistoryImport, erro
 		return nil, auth.ErrInvalidAuthInput
 	}
 	body := map[string]any{"canonicalVersion": in.version, "historySource": source, "dryRun": dry, "pages": pages, "components": components, "provenance": locations}
+	if extractor != nil {
+		in.extractor = new(extractorDraft)
+		if failed != nil || !in.extractor.parse(extractor) {
+			return nil, auth.ErrInvalidAuthInput
+		}
+		body["historyExtractorDraft"] = extractor
+	}
 	if failed != nil {
 		if json.Unmarshal(failed, &in.failedJob) != nil || !ValidRecordingID(in.failedJob) {
 			return nil, auth.ErrInvalidAuthInput
@@ -122,22 +156,41 @@ func importHistory(ctx context.Context, c bulletinAPI, id string, in *HistoryImp
 
 func submitHistoryImport(ctx context.Context, c bulletinAPI, id string, in *HistoryImport, replayOnly bool) (historyImportReceipt, error) {
 	match := `"0"`
-	if in.failedJob != "" {
+	if in.extractor != nil {
+		if replayOnly {
+			return historyImportReceipt{}, auth.ErrInvalidAuthInput
+		}
+		match = strconv.Quote(strconv.FormatInt(in.extractor.Version, 10))
+	} else if in.failedJob != "" {
 		match = `"1"`
 	}
 	path := bulletinPath + "/" + id + "/online/general/zh-Hant/history-imports"
 	var out historyImportReceipt
+	stage := "bulletin_import"
 	codes := []int{http.StatusOK}
 	if in.plan != "" && !replayOnly {
 		codes = append(codes, http.StatusAccepted)
+		stage = historyImportWrite
 	}
-	if err := c.request(ctx, "bulletin_import", http.MethodPost, path, bulletinWrite, in.body, http.Header{"If-Match": {match}}, &out, codes...); err != nil {
+	if err := c.request(ctx, stage, http.MethodPost, path, bulletinWrite, in.body, http.Header{"If-Match": {match}}, &out, codes...); err != nil {
 		return historyImportReceipt{}, err
 	}
 	if out.DryRun == nil || out.Replay == nil || (replayOnly && !*out.Replay) || *out.DryRun != (in.plan == "") || !planDigest.MatchString(out.PlanHash) {
 		return historyImportReceipt{}, ErrInvalidResponse
 	}
-	if *out.DryRun {
+	if d := in.extractor; d != nil {
+		if out.DocumentID != d.DocumentID {
+			return historyImportReceipt{}, ErrInvalidResponse
+		}
+		if *out.DryRun {
+			if *out.Replay || out.LayoutJobID != "" || out.Version != d.Version || out.Revision != d.LocalRevision {
+				return historyImportReceipt{}, ErrInvalidResponse
+			}
+		} else if out.PlanHash != in.plan || out.Version != d.Version+1 || out.Revision != d.LocalRevision+1 ||
+			!ValidRecordingID(out.LayoutJobID) || out.LayoutJobID == d.LayoutJobID || out.LayoutJobID == d.ExtractionJobID || out.LayoutJobID == d.DocumentID {
+			return historyImportReceipt{}, ErrInvalidResponse
+		}
+	} else if *out.DryRun {
 		if *out.Replay || out.LayoutJobID != "" || out.Revision != 0 || out.Version != 0 ||
 			(in.failedJob == "" && out.DocumentID != "") || (in.failedJob != "" && !ValidRecordingID(out.DocumentID)) {
 			return historyImportReceipt{}, ErrInvalidResponse

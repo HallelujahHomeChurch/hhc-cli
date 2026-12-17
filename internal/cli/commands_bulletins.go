@@ -109,7 +109,7 @@ func runBulletinCommand(ctx context.Context, args []string, c *commandContext, s
 		return c.finish(err)
 	}
 	// A repeated option must not override a reviewed version or turn a preview into a write.
-	if args[0] == "release-history" || args[0] == "confirm-history" || args[0] == "retry-history-layout" {
+	if args[0] == "import-history" || args[0] == "release-history" || args[0] == "confirm-history" || args[0] == "retry-history-layout" {
 		seen := map[string]bool{}
 		for _, arg := range args[1:] {
 			if !strings.HasPrefix(arg, "-") {

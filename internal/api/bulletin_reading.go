@@ -14,6 +14,19 @@ type bulletinJob struct {
 	Attempts       int    `json:"attempts"`
 	ResultRevision *int64 `json:"resultRevision"`
 }
+type readingJob struct {
+	bulletinJob
+	ID string `json:"id,omitempty"`
+}
+
+func (j readingJob) MarshalJSON() ([]byte, error) {
+	if !ValidRecordingID(j.ID) {
+		j.ID = ""
+	}
+	type safeJob readingJob
+	return json.Marshal(safeJob(j))
+}
+
 type readingRevision struct {
 	Document struct {
 		IssueID  string     `json:"issueId"`
@@ -41,13 +54,14 @@ type readingState struct {
 	Version          int64            `json:"version"`
 	PDF              string           `json:"pdfStatus"`
 	Draft            string           `json:"draftStatus"`
+	BaseRevision     *int64           `json:"baseRevision,omitempty"`
 	Local            *readingRevision `json:"local"`
 	Incoming         *int64           `json:"incomingRevision"`
 	Published        *int64           `json:"publishedRevision"`
 	Pending          bool             `json:"metadataSyncPending"`
 	Confirmed        bool             `json:"confirmed"`
-	Extraction       *bulletinJob     `json:"extraction"`
-	Layout           *bulletinJob     `json:"layout"`
+	Extraction       *readingJob      `json:"extraction"`
+	Layout           *readingJob      `json:"layout"`
 	Conversion       *bulletinJob     `json:"conversion"`
 }
 

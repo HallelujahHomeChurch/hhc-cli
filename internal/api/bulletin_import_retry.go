@@ -35,7 +35,7 @@ func (c *Client) RetryImportedLayout(ctx context.Context, id string, draft *Hist
 }
 
 func retryImportedLayout(ctx context.Context, c bulletinAPI, id string, draft *HistoryImport, in ImportLayoutRetry) (any, error) {
-	if !ValidRecordingID(id) || !in.Valid() || draft == nil || draft.plan != in.HistoryPlanHash || len(draft.body) == 0 {
+	if !ValidRecordingID(id) || !in.Valid() || draft == nil || draft.extractor != nil || draft.plan != in.HistoryPlanHash || len(draft.body) == 0 {
 		return nil, auth.ErrInvalidAuthInput
 	}
 	if err := c.RequireScopes(bulletinRead, bulletinWrite, bulletinPublish); err != nil {

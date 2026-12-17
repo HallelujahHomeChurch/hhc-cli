@@ -410,7 +410,7 @@ hhc bulletins retry-layout --profile bulletins --issue-id "$ISSUE_ID" --asset-id
 排程重新驗證版面。還原需要週報發布權限，這一步只建立草稿，不會發稿或通知。
 收到錯誤或逾時時先用 `reading` 回查，不要重送。
 
-### 匯入歷史週報結構化首稿
+### 匯入歷史週報結構化稿
 
 僅適用於第 1739 期以前的一般繁中週報。先確認 CMS 與 Gateway 都已支援
 `history-imports`。用具有週報讀寫權限的同工帳號操作。準備不超過 4 MiB
@@ -432,9 +432,45 @@ hhc bulletins import-history --profile bulletins --issue-id "$ISSUE_ID" --file "
 hhc bulletins reading --profile bulletins --issue-id "$ISSUE_ID" --locale zh-Hant --json --no-input
 ```
 
-送件只建立私人首稿並排程版面驗證。CLI 僅回傳摘要，沒有核准、發布或訂戶通知。
+一般匯入只建立私人首稿並排程版面驗證。CLI 僅回傳摘要，沒有核准、發布或訂戶通知。
 遇到逾時先回查狀態，相同帳號、來源與計畫的重送可取得原回條。若原件或內容已變動，
 請重新核對並預演，不可覆蓋既有草稿。
+
+#### 依原件重建既有私人擷取稿
+
+確認 CMS 已支援 `historyExtractorDraft` 後，沿用上述 `import-history` 指令。
+僅限未發布、未核文且未經人工修改的歷史繁中擷取稿。若有簡中線上稿、
+版本衝突或其他進行中的工作，請先查明狀態。CMS 會在交易內檢查資格。
+
+使用 `bulletins reading --issue-id "$ISSUE_ID" --locale zh-Hant --profile bulletins --json --no-input`
+取得同一份稿件的狀態。重新核對原 PDF 及全部來源範圍，在完整匯入檔中
+保留 `pages`、`components` 和新的 `provenance`，另加以下欄位。
+範例值須換成實際資料，不可同時提供 `historyFailedJobId`。
+
+```json
+{
+  "historyExtractorDraft": {
+    "documentId": "00000000-0000-4000-8000-000000000051",
+    "version": 3,
+    "baseRevision": 1,
+    "localRevision": 2,
+    "extractionJobId": "00000000-0000-4000-8000-000000000061",
+    "layoutJobId": "00000000-0000-4000-8000-000000000055"
+  }
+}
+```
+
+`version` 是線上稿版本，用於 `If-Match`，期別版本仍填在最外層
+`canonicalVersion`。`baseRevision` 須為 1，`localRevision` 取自
+`local.revision` 且須大於 1。兩個工作 ID 分別取自 `extraction.id` 和
+`layout.id`。缺少任何資料就停止，請勿猜測或沿用其他期的值。
+
+先用 `--dry-run` 比對回條中的文件 ID、當前版本與修訂。核對後以同一份檔案
+及完整的 `--plan-hash` 送件，也可透過 `bulletins session` 分兩行操作。
+正式回條須為同一份文件、線上版本及修訂各加一，並含新的排版工作 ID。
+`replay=true` 表示取回既有收據。正式匯入遇到 401 或逾時不會自動重送，
+請先用 `reading` 查明結果。重建不會核文、發布或通知，亦不適用
+`retry-history-layout`。
 
 ### 重試歷史匯入首稿的失敗排版
 
